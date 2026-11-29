@@ -263,6 +263,41 @@ def expire_cares_registrations_task(self, dry_run=False):
 
 
 # ---------------------------------------------------------------------------
+# Aquarist Species periodic update (Site 1 only)
+#
+# Seeded DISABLED by migration 0009_seed_species_instance_update; enable in
+# Django admin. The campaign doesn't auto-retry, for the same reason as the
+# CARES campaign above. Monthly runs are safe: an aquarist is asked at most
+# once per SPECIES_INSTANCE_REVIEW_DAYS.
+# ---------------------------------------------------------------------------
+
+@shared_task(bind=True, queue='default')
+def run_species_instance_update_campaign(self):
+    """Scheduled Aquarist Species update campaign: emails aquarists newly due for review."""
+    from species.services import species_instance_update_service as service
+
+    if getattr(settings, 'SITE_ID', 1) != 1:
+        logger.info('run_species_instance_update_campaign skipped: Site 1 only')
+        return {'skipped': 'site'}
+    result = service.send_campaign(label='scheduled')
+    summary = {'campaign_id': result['campaign_id'], 'recipients': result['recipient_count'], 'species': result['instance_count']}
+    logger.info('run_species_instance_update_campaign complete: %s', summary)
+    return summary
+
+
+@shared_task(bind=True, base=RetriableTask, queue='default')
+def expire_species_instances_task(self, dry_run=False):
+    """Nightly: kept species with two unanswered update requests (newest 30+ days old) -> no longer kept."""
+    from species.services.species_instance_update_service import expire_unconfirmed
+
+    if getattr(settings, 'SITE_ID', 1) != 1:
+        logger.info('expire_species_instances_task skipped: Site 1 only')
+        return {'skipped': 'site'}
+    result = expire_unconfirmed(dry_run=dry_run)
+    return {'expired': len(result['expired']), 'notices': result['notices'], 'dry_run': dry_run}
+
+
+# ---------------------------------------------------------------------------
 # Page view quarterly close-out ("Page View Tracking — Spec.md")
 #
 # Not seeded: add the PeriodicTask by hand in Django admin on each site

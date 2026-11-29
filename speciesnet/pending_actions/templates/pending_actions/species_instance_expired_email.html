@@ -1,0 +1,25 @@
+<!-- Aquarist Species expired notice email — not a page, do not extend main.html -->
+<html>
+<body style="font-family: Arial, sans-serif; color: #212529; max-width: 600px; margin: 0 auto;">
+    <h3 style="margin-bottom: 1rem;">We've updated your aquarist species list</h3>
+    <p>Hello {{ aquarist_name }},</p>
+    <p>
+        We asked twice whether these species are still in your fish room and didn't hear back, so we've marked them as no longer kept.
+        If you still have any of them, you can update them on your aquarist species page.
+    </p>
+    <table style="border-collapse: collapse; margin: 1rem 0; width: 100%;">
+        {% for row in rows %}
+        <tr style="border-top: 1px solid #dee2e6;">
+            <td style="padding: 6px; width: 72px;">{% if row.image_url %}<img src="{{ row.image_url }}" alt="" width="64" height="48" style="object-fit: cover; border-radius: 3px;">{% endif %}</td>
+            <td style="padding: 6px;"><em>{{ row.instance.name }}</em></td>
+        </tr>
+        {% endfor %}
+    </table>
+    <p style="margin: 2rem 0;">
+        <a href="{{ aquarist_url }}" style="background-color: #198754; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px;">
+            My aquarist species page
+        </a>
+    </p>
+    <p style="color: #6c757d; font-size: 0.9em;">You'll need to log in to make changes. Thank you for helping keep AquaristSpecies.net current.</p>
+</body>
+</html>

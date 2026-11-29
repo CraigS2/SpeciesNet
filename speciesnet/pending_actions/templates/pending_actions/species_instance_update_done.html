@@ -1,0 +1,29 @@
+{% extends 'main.html' %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="card shadow-sm">
+        <div class="card-body p-4">
+            <h3 class="mb-3">Thank you - your aquarist species are up to date</h3>
+            {% if changed %}
+            <table class="table table-sm">
+                <thead class="table-light"><tr><th>Species</th><th>Change</th></tr></thead>
+                <tbody>
+                    {% for result in changed %}
+                    <tr><td><em>{{ result.instance.name }}</em></td><td>{{ result.lines|join:"; " }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+            {% if confirmed_count %}
+            <p>{{ confirmed_count }} species confirmed as current with no change.</p>
+            {% elif not changed %}
+            <p>There was nothing left to update on this link.</p>
+            {% endif %}
+            <p><a href="{% url 'aquarist' payload.user_id %}">Go to your aquarist page</a> to edit notes, photos and other details (login needed).</p>
+            <p class="text-muted small mb-0">You can <a href="{{ update_again_url }}">review again</a> until {{ action.expires_at|date:"F j, Y" }} if you need to correct something.
+                A species marked no longer kept can be restored on its Aquarist Species page.</p>
+        </div>
+    </div>
+</div>
+{% endblock content %}

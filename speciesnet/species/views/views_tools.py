@@ -15,6 +15,7 @@ from pending_actions.models import PendingAction
 from pending_actions.tasks import send_action_email
 from species.services.bap_service import find_bap_genus_missing_example_species
 from species.services import cares_update_service
+from species.services import species_instance_update_service
 
 ### Species Reports
 
@@ -657,6 +658,98 @@ def flushPendingActionEmails(request):
     pending_count = PendingAction.objects.filter(status=PendingAction.Status.PENDING).count()
     context = {'pending_count': pending_count}
     return render(request, 'species/tools/flushPendingActionEmails.html', context)
+
+
+### Aquarist Species Update Campaign (staff-only, Site 1) ###
+
+
+def _require_staff_site1(request):
+    if not request.user.is_staff:
+        raise PermissionDenied()
+    if getattr(settings, 'SITE_ID', 1) != 1:
+        raise Http404('Aquarist Species updates are only available on AquaristSpecies.net.')
+
+
+@login_required(login_url='login')
+def speciesInstanceUpdateCampaign(request):
+    """GET previews the Aquarist Species update campaign (sends nothing); POST sends exactly that plan."""
+    _require_staff_site1(request)
+    data = request.POST if request.method == 'POST' else request.GET
+    emails = [email for email in data.getlist('email') if email.strip()]
+
+    if request.method == 'POST':
+        if not request.POST.get('confirm'):
+            messages.error(request, 'Tick the confirmation box to send the campaign.')
+        else:
+            result = species_instance_update_service.send_campaign(
+                message=request.POST.get('message', '').strip(), created_by=request.user, emails=emails,
+            )
+            messages.success(request, f"Queued {result['recipient_count']} species update email(s) covering "
+                                      f"{result['instance_count']} aquarist species (campaign {result['campaign_id']}).")
+            return redirect('tools2')
+
+    plan = species_instance_update_service.plan_campaign(emails=emails)
+    context = {
+        'plan': plan,
+        'message': data.get('message', ''),
+        'skipped_rows': [(species_instance_update_service.SKIP_REASONS[reason], count) for reason, count in plan['skipped'].items()
+                         if reason != 'not_selected' or plan['limited_to']],
+    }
+    return render(request, 'species/tools/speciesInstanceUpdateCampaign.html', context)
+
+
+SPECIES_UPDATE_SORTS = {
+    'oldest': ('Oldest update first', lambda row: (row['oldest_update'], row['aquarist_name'].lower())),
+    'expires': ('Expires soonest', lambda row: (row['expires_on'] is None, row['expires_on'] or row['oldest_update'].date(),
+                                               row['aquarist_name'].lower())),
+    'aquarist': ('Aquarist', lambda row: (row['aquarist_name'].lower(), row['user'].id)),
+    '-species': ('Most species first', lambda row: (-row['kept_count'], row['aquarist_name'].lower())),
+}
+
+
+@login_required(login_url='login')
+def speciesInstanceUpdates(request):
+    """
+    Staff overview of aquarists with kept species past the review window: who can
+    be asked now, what was last asked, and when species expire. Ticked aquarists go
+    to the campaign preview as a limited send (gradual rollout and testing).
+    """
+    _require_staff_site1(request)
+    rows = species_instance_update_service.update_overview()
+    band_counts = {band: sum(1 for row in rows if row['band'] == band) for band in species_instance_update_service.BAND_LABELS}
+
+    band = request.GET.get('band', '')
+    query_text = request.GET.get('q', '').strip()
+    sort = request.GET.get('sort', 'oldest')
+    if sort not in SPECIES_UPDATE_SORTS:
+        sort = 'oldest'
+
+    if band in species_instance_update_service.BAND_LABELS:
+        rows = [row for row in rows if row['band'] == band]
+    if query_text:
+        needle = query_text.lower()
+        rows = [row for row in rows if needle in row['aquarist_name'].lower() or needle in row['user'].username.lower()
+                or needle in row['email_key']]
+    rows.sort(key=SPECIES_UPDATE_SORTS[sort][1])
+
+    page_obj = Paginator(rows, 100).get_page(request.GET.get('page'))
+    filter_params = request.GET.copy()
+    filter_params.pop('page', None)
+    context = {
+        'page_obj': page_obj,
+        'row_count': len(rows),
+        'band_counts': [(key, label, band_counts[key]) for key, label in species_instance_update_service.BAND_LABELS.items()],
+        'band_labels': species_instance_update_service.BAND_LABELS,
+        'selected_band': band,
+        'query_text': query_text,
+        'sort': sort,
+        'sort_options': [(key, label) for key, (label, _) in SPECIES_UPDATE_SORTS.items()],
+        'filter_query': filter_params.urlencode(),
+        'review_days': species_instance_update_service.review_days(),
+        'request_grace_days': species_instance_update_service.REQUEST_GRACE_DAYS,
+        'expire_after_requests': species_instance_update_service.EXPIRE_AFTER_REQUESTS,
+    }
+    return render(request, 'species/tools/speciesInstanceUpdates.html', context)
 
 
 ### CARES Registration Update Campaigns (staff-only, Site 2) ###

@@ -358,3 +358,36 @@ class CaresRegistrationUpdateView(View):
             'update_again_url': request.path,
         }
         return render(request, self.done_template_name, context)
+
+
+class SpeciesInstanceUpdateView(CaresRegistrationUpdateView):
+    """
+    Login-free Aquarist Species review page (Site 1). Same token rules as the
+    CARES update pages: COMPLETED is accepted within the TTL so the aquarist can
+    correct a save; CANCELLED (superseded) and EXPIRED show the expired page.
+    GET never writes.
+    """
+
+    TEMPLATES = {'species_instance_update': 'pending_actions/species_instance_update.html'}
+    done_template_name = 'pending_actions/species_instance_update_done.html'
+
+    def get(self, request, *args, **kwargs):
+        from species.services.species_instance_update_service import allowed_instances
+        context = {
+            'action': self.action,
+            'payload': self.action.payload,
+            'instances': allowed_instances(self.action),
+        }
+        return render(request, self.TEMPLATES[self.action.action_type.slug], context)
+
+    def post(self, request, *args, **kwargs):
+        from species.services.species_instance_update_service import allowed_instances, apply_species_instance_updates
+        results = apply_species_instance_updates(self.action, allowed_instances(self.action), request.POST)
+        context = {
+            'action': self.action,
+            'payload': self.action.payload,
+            'changed': [result for result in results if result['changed']],
+            'confirmed_count': sum(1 for result in results if not result['changed']),
+            'update_again_url': request.path,
+        }
+        return render(request, self.done_template_name, context)

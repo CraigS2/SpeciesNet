@@ -5,7 +5,7 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 
 from species.asn_tools.asn_img_tools import processUploadedImageFile
-from species.models import CaresRegistration, UserEmail, SpeciesInstance
+from species.models import CaresRegistration, UserEmail, SpeciesInstance, User
 
 from .forms import BapNotesRequiredForm, CaresClarificationResponseForm, ConfirmPendingActionForm
 from .registry import ActionHandler, register
@@ -513,5 +513,95 @@ class CaresRegistrationClosedByLiaisonHandler(ActionHandler):
             'archive_text': (
                 f"To: {action.payload['aquarist_name']} <{action.payload['to_email']}>\nCC: {', '.join(cc)}\n"
                 f"Closed by club liaison {action.payload['liaison_name']}:\n" + '\n'.join(species_names)
+            ),
+        }
+
+
+# ---------------------------------------------------------------------------
+# Aquarist Species periodic update (Site 1) - see species/services/species_instance_update_service.py
+# ---------------------------------------------------------------------------
+
+def _species_instance_rows(action):
+    """Snapshot rows still owned by the payload user, alphabetical, with absolute thumbnail URLs for the email."""
+    from species.services.species_instance_update_service import alphabetical, image_url
+    instances = alphabetical(SpeciesInstance.objects.filter(
+        pk__in=action.payload['species_instance_ids'], user_id=action.payload['user_id'],
+    ).select_related('species'))
+    return [{'instance': si, 'image_url': image_url(action, si)} for si in instances]
+
+
+@register('species_instance_update')
+class SpeciesInstanceUpdateHandler(ActionHandler):
+    """The review page is served by SpeciesInstanceUpdateView, not the generic confirm view."""
+
+    def validate_payload(self, payload):
+        super().validate_payload(payload)
+        required = {'campaign_id', 'user_id', 'to_email', 'aquarist_name', 'species_instance_ids'}
+        missing = required.difference(payload.keys())
+        if missing:
+            raise ValueError(f'Missing required species update payload values: {sorted(missing)}')
+
+    def get_response_form_class(self, action=None):
+        return None
+
+    def requires_response(self, action):
+        return True
+
+    def build_email_context(self, action, token=None):
+        from species.services.species_instance_update_service import update_page_url
+        token = token or action.payload.get('token')
+        rows = [row for row in _species_instance_rows(action) if row['instance'].currently_keep]
+        species_lines = [
+            f"{row['instance'].name}: Young Available {'Yes' if row['instance'].young_available else 'No'}" for row in rows
+        ]
+        return {
+            'action': action,
+            'subject': 'Please confirm your aquarist species are up to date',
+            'to_email': action.payload['to_email'],
+            'aquarist_name': action.payload['aquarist_name'],
+            'rows': rows,
+            'update_url': update_page_url(action, token) if token else '',
+            'expires_at': action.expires_at,
+            'message': action.payload.get('message', ''),
+            'send_to_user': User.objects.filter(pk=action.payload['user_id']).first(),
+            'archive_name': f"Species update request to {action.payload['to_email']} ({action.payload['campaign_id']})",
+            # No token URL in the archive
+            'archive_text': (
+                f"To: {action.payload['aquarist_name']} <{action.payload['to_email']}>\n"
+                f"Campaign: {action.payload['campaign_id']}\n\n" + '\n'.join(species_lines)
+            ),
+        }
+
+
+@register('species_instance_expired_notice')
+class SpeciesInstanceExpiredNoticeHandler(ActionHandler):
+    """Information-only notice: these species were marked no longer kept after two unanswered requests."""
+
+    def validate_payload(self, payload):
+        super().validate_payload(payload)
+        required = {'user_id', 'to_email', 'aquarist_name', 'species_instance_ids', 'expired_on'}
+        missing = required.difference(payload.keys())
+        if missing:
+            raise ValueError(f'Missing required species expired notice payload values: {sorted(missing)}')
+
+    def requires_response(self, action):
+        return False
+
+    def build_email_context(self, action, token=None):
+        from species.services.species_instance_update_service import aquarist_page_url
+        rows = _species_instance_rows(action)
+        return {
+            'action': action,
+            'subject': "We've updated your aquarist species list",
+            'to_email': action.payload['to_email'],
+            'aquarist_name': action.payload['aquarist_name'],
+            'rows': rows,
+            'aquarist_url': aquarist_page_url(action),
+            'send_to_user': User.objects.filter(pk=action.payload['user_id']).first(),
+            'archive_name': f"Species expired notice to {action.payload['to_email']}",
+            'archive_text': (
+                f"To: {action.payload['aquarist_name']} <{action.payload['to_email']}>\n"
+                f"Marked no longer kept on {action.payload['expired_on']} after two unanswered update requests:\n"
+                + '\n'.join(row['instance'].name for row in rows)
             ),
         }

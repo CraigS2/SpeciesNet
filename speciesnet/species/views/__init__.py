@@ -105,7 +105,7 @@ from .views_tools import (
     enforceSpeciesNameSingleQuotes, collectSpeciesData, collectionLocations,
     exportSpeciesCollectionLocations, importSpeciesCollectionLocations, importSpeciesInstanceCollectionLocations,
     speciesWithManageCollectionLocations, flushPendingActionEmails, fixBapGenusMissingExampleSpecies,
-    caresUpdateCampaignIndividual, caresUpdateCampaignLiaison, caresRegistrationUpdates,
+    caresUpdateCampaignIndividual, caresUpdateCampaignLiaison, caresRegistrationUpdates, speciesInstanceUpdateCampaign, speciesInstanceUpdates,
     tools, tools2, dirtyDeed
 )
 
