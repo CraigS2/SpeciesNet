@@ -65,6 +65,11 @@ class DuplicateRegistrationTests(TestCase):
 
     # first submission and confirmation page
 
+    def test_form_shows_photo_guidance(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, 'show the fish from a side view to enable species verification')
+        self.assertContains(response, 'mature enough to identify with their unique markings and colors')
+
     def test_new_registration_shows_confirmation_page(self):
         response = self.client.post(self.url, self._data())
         self.assertRedirects(response, reverse('registerCaresSpeciesSubmitted'), fetch_redirect_response=False)

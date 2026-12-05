@@ -615,14 +615,15 @@ class CaresRegistrationAnonymousForm2(ModelForm):
                 Field('year_acquired', css_class='mb-1'),
                 Field('verification_photo', css_class='mb-1'),
                 self._held_photo_slot,
-                Field('species_has_spawned', css_class='mb-1'),
                 Div(
                     HTML("""
                         <div class="alert alert-info mb-3">
-                            <small>💡 <strong>Please be sure to upload a good quality photo of your fish for verification purposes.</strong><br></small>
+                            <small>💡 <strong>Photos should be reasonably clear and show the fish from a side view to enable species verification.
+                            Fish should be mature enough to identify with their unique markings and colors.</strong></small>
                         </div>
                     """),
                 ),
+                Field('species_has_spawned', css_class='mb-1'),
                 css_class='mb-1'
             ),
             FormActions(

@@ -111,7 +111,7 @@ class CaresEmailNotificationTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ['aquarist@example.com'])
         self.assertEqual(mail.outbox[0].reply_to, [settings.DEFAULT_FROM_EMAIL])
-        self.assertIn('Review this update', mail.outbox[0].body)
+        self.assertNotIn('Update my registration', mail.outbox[0].body)    # informational: no link
         self.assertTrue(UserEmail.objects.filter(send_to=None, email_subject='Status Update').exists())
 
     def test_status_change_email_shows_literal_quotes_but_still_escapes_markup(self):

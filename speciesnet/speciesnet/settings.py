@@ -494,6 +494,7 @@ ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', '')
 CARES_REG_REVIEW_DAYS = int(os.environ.get('CARES_REG_REVIEW_DAYS', '180'))    # due for review: campaigns email about it
 CARES_REG_EXPIRE_DAYS = int(os.environ.get('CARES_REG_EXPIRE_DAYS', '365'))   # Approved and unconfirmed this long -> Expired
 CARES_REG_CLOSE_DAYS = int(os.environ.get('CARES_REG_CLOSE_DAYS', '180'))     # Expired this long -> Closed
+CARES_PENDING_RESPONSE_LINK_DAYS = int(os.environ.get('CARES_PENDING_RESPONSE_LINK_DAYS', '30'))   # "needs clarification" email link lifetime
 
 ### Aquarist Species periodic review (Site 1) ###
 # Days are counted from SpeciesInstance.lastUpdated. Expiry is by unanswered requests, not a second setting.

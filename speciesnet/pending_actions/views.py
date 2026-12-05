@@ -55,6 +55,12 @@ class PendingActionConfirmView(FormView):
         if self.action.status != PendingAction.Status.PENDING:
             return render(request, 'pending_actions/already_used.html', {'action': self.action}, status=409)
 
+        if self.action.action_type.slug == 'cares_status_change':
+            # Clarification requests have their own page (links sent before it existed land here)
+            from species.services.cares_clarification_service import link_registration
+            if link_registration(self.action) is not None:
+                return redirect('cares_clarification', token=self.token)
+
         self.handler = get_handler_for_action_type(self.action.action_type)
         return super().dispatch(request, *args, **kwargs)
 
@@ -389,5 +395,88 @@ class SpeciesInstanceUpdateView(CaresRegistrationUpdateView):
             'changed': [result for result in results if result['changed']],
             'confirmed_count': sum(1 for result in results if not result['changed']),
             'update_again_url': request.path,
+        }
+        return render(request, self.done_template_name, context)
+
+
+class CaresClarificationView(View):
+    """
+    Login-free response page for a CARES "needs clarification" (Pending) email.
+    The aquarist edits Species Source and/or uploads a new photo; saving moves the
+    registration back to Open. The link can be reused to correct a save until it
+    expires, an approver decides, or a newer status email supersedes it. GET never writes.
+    """
+
+    template_name = 'pending_actions/cares_clarification.html'
+    done_template_name = 'pending_actions/cares_clarification_done.html'
+
+    def _load_action(self, token):
+        try:
+            payload = load_signed_token(token, max_age=None)
+        except (PendingActionTokenExpired, PendingActionTokenInvalid):
+            return None, 'invalid'
+        action = PendingAction.objects.select_related('action_type').filter(
+            pk=payload.get('action_id'), action_type__slug='cares_status_change',
+        ).first()
+        if action is None or action.token_hash != hash_token(token):
+            return None, 'invalid'
+        # Lifetime comes from expires_at: clarification links outlive the action type's default TTL
+        if action.status in (PendingAction.Status.EXPIRED, PendingAction.Status.CANCELLED):
+            return action, 'expired'
+        if action.expires_at <= timezone.now():
+            action.mark_expired()
+            return action, 'expired'
+        return action, 'ok'
+
+    def dispatch(self, request, *args, **kwargs):
+        from django.conf import settings
+        from species.services.cares_clarification_service import link_registration
+
+        self.action, status = self._load_action(kwargs.get('token'))
+        if status == 'invalid':
+            raise Http404('Invalid link.')
+        if status == 'expired':
+            return render(request, 'pending_actions/expired.html', {'action': self.action}, status=410)
+        self.registration = link_registration(self.action)
+        self.admin_email = settings.ADMIN_EMAIL
+        if self.registration is None:
+            return render(request, self.template_name, {'action': self.action, 'admin_email': self.admin_email})
+        return super().dispatch(request, *args, **kwargs)
+
+    def _form(self, data=None, files=None):
+        from .forms import CaresClarificationResponseForm
+        return CaresClarificationResponseForm(data, files, current_source=self.registration.species_source)
+
+    def _render(self, request, form):
+        registration = self.registration
+        context = {
+            'action': self.action,
+            'registration': registration,
+            'species_name': registration.species.name if registration.species else registration.name,
+            'request_body': self.action.payload.get('body', ''),
+            'form': form,
+            'admin_email': self.admin_email,
+        }
+        return render(request, self.template_name, context)
+
+    def get(self, request, *args, **kwargs):
+        return self._render(request, self._form())
+
+    def post(self, request, *args, **kwargs):
+        from pillow_heif import register_heif_opener
+        from species.services.cares_clarification_service import apply_clarification
+
+        register_heif_opener()   # accept iPhone HEIC photos, as the registration form does
+        form = self._form(request.POST, request.FILES)
+        if not form.is_valid():
+            return self._render(request, form)
+        lines = apply_clarification(self.action, self.registration, form.cleaned_data['species_source'],
+                                    form.cleaned_data.get('updated_photo'), request)
+        context = {
+            'registration': self.registration,
+            'species_name': self.registration.species.name if self.registration.species else self.registration.name,
+            'lines': lines,
+            'update_again_url': request.path,
+            'admin_email': self.admin_email,
         }
         return render(request, self.done_template_name, context)

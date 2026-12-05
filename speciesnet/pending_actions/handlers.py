@@ -1,13 +1,11 @@
 from django.conf import settings
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.html import strip_tags
 
-from species.asn_tools.asn_img_tools import processUploadedImageFile
 from species.models import CaresRegistration, UserEmail, SpeciesInstance, User
 
-from .forms import BapNotesRequiredForm, CaresClarificationResponseForm, ConfirmPendingActionForm
+from .forms import BapNotesRequiredForm, ConfirmPendingActionForm
 from .registry import ActionHandler, register
 
 
@@ -46,15 +44,6 @@ class CaresStatusChangeHandler(ActionHandler):
     def _get_registration(self, action):
         return CaresRegistration.objects.filter(pk=action.payload.get('registration_id')).first()
 
-    def _is_pending_clarification(self, action):
-        registration = self._get_registration(action)
-        return registration is not None and registration.status == CaresRegistration.CaresRegistrationStatus.PENDING
-
-    def get_response_form_class(self, action=None):
-        if action is not None and self._is_pending_clarification(action):
-            return CaresClarificationResponseForm
-        return self.response_form_class
-
     def requires_response(self, action):
         """
         cares_status_change is shared by every registration status transition
@@ -72,9 +61,13 @@ class CaresStatusChangeHandler(ActionHandler):
     def build_email_context(self, action, token=None):
         registration = CaresRegistration.objects.select_related('species', 'affiliate_club').get(pk=action.payload['registration_id'])
         token = token or action.payload.get('token')
-        confirm_path = reverse('pending_action_confirm', args=[token]) if token else ''
-        site_url = action.payload.get('site_url', '').rstrip('/')
-        confirm_url = f'{site_url}{confirm_path}' if site_url else confirm_path
+        # Only a clarification request (sent while Pending) has something to respond to;
+        # approved/declined emails are informational and carry no link.
+        confirm_url = ''
+        if token and action.payload.get('clarification'):
+            confirm_path = reverse('cares_clarification', args=[token])
+            site_url = action.payload.get('site_url', '').rstrip('/')
+            confirm_url = f'{site_url}{confirm_path}' if site_url else confirm_path
         body = action.payload['body']
         escaped_body = _escape_html_text_content(body).replace('\n', '<br>')
         species_name = registration.species.name if registration.species else registration.name
@@ -104,57 +97,11 @@ class CaresStatusChangeHandler(ActionHandler):
             'aquarist_name': action.payload['aquarist_name'],
             'reply_to': action.payload.get('reply_to'),
             'confirm_url': confirm_url,
+            'link_days': settings.CARES_PENDING_RESPONSE_LINK_DAYS,
             'cc': cc,
             'archive_name': f"CARES status update to {action.payload['aquarist_name']}",
             'archive_text': archive_body,
         }
-
-    def on_completed(self, action, response_data, request=None):
-        """
-        Handles both response form variants:
-        - ConfirmPendingActionForm: simple acknowledgement, nothing further to persist.
-        - CaresClarificationResponseForm: aquarist may have supplied response_text
-          and/or an updated_photo. response_text (plus a 'Species photo updated' note
-          when a photo was supplied) is appended to species_source (avoiding a schema
-          migration for a dedicated field). updated_photo replaces verification_photo
-          and is run through processUploadedImageFile for consistent resizing, exactly
-          like every other verification-photo upload path in this codebase. The
-          registration is moved from PENDING back to RESUBMIT so it re-enters the
-          approver's queue.
-        """
-        registration = self._get_registration(action)
-        if registration is None:
-            return None
-
-        response_text = (response_data.get('response_text') or '').strip()
-        updated_photo = response_data.get('updated_photo')
-
-        note_parts = []
-        if response_text:
-            note_parts.append(response_text)
-        if updated_photo:
-            note_parts.append('Species photo updated')
-
-        if note_parts:
-            today = timezone.now().strftime('%Y-%m-%d')
-            appended = f"Updated {today}:\n" + '\n'.join(note_parts)
-            registration.species_source = f'{registration.species_source}\n\n{appended}'.strip()
-
-        if updated_photo:
-            registration.verification_photo = updated_photo
-
-        if registration.status == CaresRegistration.CaresRegistrationStatus.PENDING:
-            registration.status = CaresRegistration.CaresRegistrationStatus.RESUBMIT
-
-        registration.save()
-
-        # processUploadedImageFile opens image_field.path, so it must run after the
-        # file above has already been written to disk via registration.save().
-        if updated_photo:
-            processUploadedImageFile(registration.verification_photo, registration.name, request)
-            registration.save(update_fields=['verification_photo'])
-
-        return None
 
 
 @register('cares_new_registration_notification')
@@ -179,14 +126,17 @@ class CaresNewRegistrationNotificationHandler(ActionHandler):
                 'registration': registration,
                 'species': registration.species,
                 'photo_url': photo_url,
+                'updated': action.payload.get('updated', False),
             },
         )
         plain_body = strip_tags(html_body)
+        # updated: the aquarist answered a clarification request (Pending -> Open)
+        subject_prefix = 'Updated CARES Registration' if action.payload.get('updated') else 'New CARES Registration'
         return {
             'registration': registration,
             'species': registration.species,
             'photo_url': photo_url,
-            'subject': f'New CARES Registration: {registration.species.name}',
+            'subject': f'{subject_prefix}: {registration.species.name}',
             'to_email': action.payload['to_email'],
             'approver_name': action.payload['approver_name'],
             'archive_name': f"CARES registration notification to {action.payload['username']}",

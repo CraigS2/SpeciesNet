@@ -1,7 +1,7 @@
 from django.urls import path
 
 from .views import (
-    CaresRegistrationUpdateView, ClubInviteOptOutView, PendingActionConfirmView, ProxyActivationView,
+    CaresClarificationView, CaresRegistrationUpdateView, ClubInviteOptOutView, PendingActionConfirmView, ProxyActivationView,
     SpeciesInstanceUpdateView, pending_action_confirmation_complete,
 )
 
@@ -12,4 +12,5 @@ urlpatterns = [
     path('opt-out/<str:token>/', ClubInviteOptOutView.as_view(), name='club_invite_opt_out'),
     path('cares-update/<str:token>/', CaresRegistrationUpdateView.as_view(), name='cares_registration_update'),
     path('species-update/<str:token>/', SpeciesInstanceUpdateView.as_view(), name='species_instance_update'),
+    path('cares-clarification/<str:token>/', CaresClarificationView.as_view(), name='cares_clarification'),
 ]

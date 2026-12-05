@@ -504,7 +504,9 @@ def _yes_no(value):
 def apply_registration_updates(action, allowed_regs, post_data):
     """
     Save one update-page POST. Loops over the server-side allowed list (unticked
-    checkboxes are absent from the POST), never over submitted keys.
+    checkboxes are absent from the POST), never over submitted keys. A row closes
+    only when the page rendered it (row_<id>) and "Currently keep" came back unticked,
+    so a registration that wasn't on the page is never closed.
     Returns a list of per-row results for the confirmation page.
     """
     today = _today()
@@ -517,7 +519,7 @@ def apply_registration_updates(action, allowed_regs, post_data):
 
     for reg in allowed_regs:
         species_name = reg.species.name if reg.species else reg.name
-        if f'close_{reg.id}' in post_data:
+        if f'row_{reg.id}' in post_data and f'keep_{reg.id}' not in post_data:
             reg.status = Status.CLOSED
             reg.last_report_date = today
             _append_note(reg, f'Closed {today.isoformat()}: no longer kept (reported by {reporter})')

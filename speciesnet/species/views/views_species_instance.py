@@ -338,7 +338,9 @@ def speciesInstanceLog(request, pk):
 @login_required(login_url='login')
 def createSpeciesInstanceLogEntry(request, pk):
     register_heif_opener()
-    speciesInstance = SpeciesInstance.objects.get(id=pk)
+    speciesInstance = get_object_or_404(SpeciesInstance, id=pk)
+    if not user_can_edit_si(request.user, speciesInstance):
+        raise PermissionDenied()
     now = timezone.now()
     name = now.strftime("%Y-%m-%d ") + speciesInstance.name
     form = SpeciesInstanceLogEntryForm(initial={"name": name, "speciesInstance": speciesInstance})

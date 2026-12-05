@@ -236,6 +236,8 @@ class IndividualUpdatePageTests(CaresUpdateTestCase):
         self.assertContains(response, 'Paretroplus menarambo')
         self.assertNotContains(response, 'Xiphophorus couchianus')
         self.assertContains(response, f'name="bg_{self.reg_b.id}" aria-label="Breeding Group" checked')
+        self.assertContains(response, f'name="keep_{self.reg_a.id}" aria-label="Currently keep" checked')
+        self.assertContains(response, 'Confirm and Update My Registrations')
         self.assertContains(response, 'admin@cares.example.com')
         self.action.refresh_from_db()
         self.assertEqual(self.action.status, PendingAction.Status.PENDING)
@@ -296,8 +298,8 @@ class IndividualUpdatePageTests(CaresUpdateTestCase):
         tampered = _token(self.action)[:-2] + ('AA' if not _token(self.action).endswith('AA') else 'BB')
         self.assertEqual(self.client.get(reverse('cares_registration_update', args=[tampered])).status_code, 404)
 
-    def test_no_longer_keep_closes_without_email(self):
-        self.client.post(self.url, {f'close_{self.reg_b.id}': 'on'})
+    def test_unticked_currently_keep_closes_without_email(self):
+        self.client.post(self.url, {f'row_{self.reg_a.id}': '1', f'keep_{self.reg_a.id}': 'on', f'row_{self.reg_b.id}': '1'})
         self.reg_b.refresh_from_db()
         self.assertEqual(self.reg_b.status, Status.CLOSED)
         self.assertEqual(self.reg_b.last_report_date, TODAY)
@@ -305,6 +307,13 @@ class IndividualUpdatePageTests(CaresUpdateTestCase):
         self.assertIn(f'Closed {TODAY.isoformat()}: no longer kept (reported by aquarist)', self.reg_b.approver_notes)
         self.assertFalse(PendingAction.objects.filter(action_type__slug=service.CLOSED_BY_LIAISON_SLUG).exists())
         self.assertNotContains(self.client.get(self.url), 'Paretroplus menarambo')
+        self.reg_a.refresh_from_db()
+        self.assertEqual(self.reg_a.status, Status.APPROVED)   # kept row stays open
+
+    def test_unticked_keep_without_rendered_row_does_not_close(self):
+        self.client.post(self.url, {f'bg_{self.reg_b.id}': 'on'})   # no row_ marker: not on the page
+        self.reg_b.refresh_from_db()
+        self.assertEqual(self.reg_b.status, Status.APPROVED)
 
 
 class IndividualEmailTests(CaresUpdateTestCase):
@@ -400,7 +409,7 @@ class LiaisonCampaignTests(CaresUpdateTestCase):
         service.send_liaison_campaign()
         action = self.liaison_action(self.club)
         with self.captureOnCommitCallbacks(execute=True):
-            self.client.post(self.update_url(action), {f'close_{self.m2.id}': 'on', f'close_{self.m3.id}': 'on'})
+            self.client.post(self.update_url(action), {f'row_{self.m2.id}': '1', f'row_{self.m3.id}': '1'})
         self.m2.refresh_from_db()
         self.assertEqual(self.m2.status, Status.CLOSED)
         self.assertIn('no longer kept (reported by club liaison Lee Liaison)', self.m2.approver_notes)
