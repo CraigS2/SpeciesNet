@@ -12,7 +12,8 @@ from django.core.files.storage import default_storage
 from species.services.email_services import send_new_registration_notification, send_status_change_email, send_registration_summary_email
 from species.services.bap_service import reassign_bap_genus_example_species
 from species.services.cares_update_service import stamp_review_on_approval
-from species.services import cares_duplicate_service
+from species.services import cares_duplicate_service, species_draft_service
+from django.core.files.uploadedfile import UploadedFile
 from species.asn_tools.asn_csv_cares_tools import import_legacy_cares_registrations, import_csv_species_external_ids
 
 
@@ -32,7 +33,8 @@ def caresSpecies(request, pk):
         show_iucn_assessment = False
     speciesInstances = SpeciesInstance.objects.filter(species=species)
     speciesReferenceLinks = SpeciesReferenceLink.objects.filter(species=species).order_by('created')
-    userCanEdit = user_can_edit_s(request.user, species)
+    # Site 2 Species Admins see the edit tools too: their species edits go through drafts
+    userCanEdit = user_can_edit_s(request.user, species) or user_can_draft_species(request.user, species.cares_family)
 
     if request.user.is_authenticated:
         logger.info('User %s visited species page: %s.', request.user.username, species.name)
@@ -53,6 +55,10 @@ def caresSpecies(request, pk):
 @login_required(login_url='login')
 def createCaresSpecies(request):
     register_heif_opener()
+    if not user_can_publish_species(request.user):
+        if user_can_draft_species(request.user):
+            return _createCaresSpeciesDraft(request)
+        raise PermissionDenied()
     form = CaresSpeciesForm()
     
     if request.method == 'POST':
@@ -94,6 +100,81 @@ def createCaresSpecies(request):
     return render(request, 'species/cares/editCaresSpecies.html', context)
 
 
+def _new_upload(value):
+    """A newly uploaded file from a form's cleaned_data (not the species' existing image)."""
+    return value if isinstance(value, UploadedFile) else None
+
+
+def _createCaresSpeciesDraft(request):
+    """Site 2 Species Admin: a new species is saved as a draft for review (Species Edit Drafts N-1)."""
+    families = species_admin_families(request.user)
+    form = CaresSpeciesForm(submit_label='Save Draft for Review')
+    if request.method == 'POST':
+        form = CaresSpeciesForm(request.POST, request.FILES, submit_label='Save Draft for Review')
+        if form.is_valid():
+            values = species_draft_service.form_values(form.cleaned_data)
+            existing = find_species_by_name(values['name'])
+            if existing is not None:
+                messages.info(request, f"{values['name']} already exists.  Please use this Species entry.")
+                return HttpResponseRedirect(reverse("caresSpecies", args=[existing.id]))
+            if values['cares_classification'] == Species.CaresStatus.NOT_CARES_SPECIES:
+                form.add_error('cares_classification', "Cares Species must declare Risk Classification. Cannot use 'Undefined'")
+            if values['cares_family'] not in families:
+                form.add_error('cares_family', 'Choose one of the CARES families you approve for.')
+            if species_draft_service.open_new_draft_named(values['name']):
+                form.add_error('name', 'A new species draft with this name is already waiting for review.')
+            if form.is_valid():
+                species_draft_service.save_draft(request.user, None, values, _new_upload(form.cleaned_data.get('species_image')), request)
+                messages.success(request, f'"{values["name"]}" was saved as a draft and sent for review.')
+                return HttpResponseRedirect(reverse("caresSpeciesSearch"))
+        messages.error(request, 'Please correct the errors highlighted below.')
+
+    context = {'form': form, 'draft_mode': True}
+    return render(request, 'species/cares/editCaresSpecies.html', context)
+
+
+def _editCaresSpeciesDraft(request, species):
+    """
+    Site 2 Species Admin: edits are saved as the species' one open draft for
+    review (Species Edit Drafts D-1..D-5); Species is never changed here.
+    """
+    families = species_admin_families(request.user)
+    draft = species_draft_service.open_draft(species)
+    if request.method == 'POST':
+        # a fresh copy: binding a ModelForm writes the posted values onto its instance
+        form = CaresSpeciesForm(request.POST, request.FILES, instance=Species.objects.get(pk=species.pk),
+                                submit_label='Save Draft for Review')
+        if form.is_valid():
+            values = species_draft_service.form_values(form.cleaned_data)
+            if values['cares_family'] not in families:
+                form.add_error('cares_family', 'Choose one of the CARES families you approve for.')
+            else:
+                try:
+                    species_draft_service.save_draft(request.user, species, values,
+                                                     _new_upload(form.cleaned_data.get('species_image')), request)
+                except species_draft_service.DraftError as e:
+                    form.add_error(None, str(e))
+                else:
+                    messages.success(request, 'Your changes were saved as a draft and sent for review.')
+                    return HttpResponseRedirect(reverse("caresSpecies", args=[species.id]))
+        messages.error(request, 'Please correct the errors highlighted below.')
+    else:
+        initial = species_draft_service.form_initial(draft, species) if draft else None
+        if draft:
+            messages.info(request, 'An existing species edit draft was found and has been reloaded.')
+        form = CaresSpeciesForm(instance=species, initial=initial, submit_label='Save Draft for Review')
+
+    context = {
+        'form': form,
+        'species': species,
+        'draft_mode': True,
+        'draft': draft,
+        'draft_saved_by': species_draft_service.saved_by(draft) if draft else [],
+        'draft_photo_url': species_draft_service.draft_photo_url(draft) if draft else '',
+    }
+    return render(request, 'species/cares/editCaresSpecies.html', context)
+
+
 ### Edit Species
 @login_required(login_url='login')
 def editCaresSpecies(request, pk):
@@ -101,6 +182,8 @@ def editCaresSpecies(request, pk):
     species = get_object_or_404(Species, pk=pk)
     userCanEdit = user_can_edit_s(request.user, species)
     if not userCanEdit:
+        if user_can_draft_species(request.user, species.cares_family):
+            return _editCaresSpeciesDraft(request, species)
         raise PermissionDenied()
 
     if request.method == 'POST': 
@@ -128,7 +211,8 @@ def editCaresSpecies(request, pk):
     else:
         form = CaresSpeciesForm(instance=species)
 
-    context = {'form': form, 'species': species}
+    context = {'form': form, 'species': species, 'userCanDelete': True,
+               'open_draft': species_draft_service.open_draft(species)}
     return render(request, 'species/cares/editCaresSpecies.html', context)
 
 @login_required(login_url='login')
@@ -164,7 +248,7 @@ def editCaresSpecies2(request, pk):         # admin only for full editing of hid
     else:
         form = CaresSpeciesForm2(instance=species)
 
-    context = {'form': form, 'species': species}
+    context = {'form': form, 'species': species, 'userCanDelete': True}
     return render(request, 'species/cares/editCaresSpecies.html', context)
 
 ### Delete Species
@@ -242,6 +326,7 @@ class CaresSpeciesListView(ListView):
         context['selected_region'] = self.request.GET.get('global_region', '')
         context['query_text'] = self.request.GET.get('q', '')
         context['userCanEdit'] = user_can_edit (self.request.user)
+        context['userCanAddSpecies'] = user_can_publish_species(self.request.user) or user_can_draft_species(self.request.user)
 
         return context
 

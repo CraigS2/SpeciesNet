@@ -116,6 +116,9 @@ from .views_species_import import (
     commitSpeciesImport, importSpeciesReferenceLinks,
 )
 
+# Species Edit Drafts (Site 2)
+from .views_species_drafts import speciesDrafts, speciesDraft
+
 # BAP Import Workflow
 from .views_bap_import import (
     uploadBapImport, reviewBapImport, processBapImport, pullBapImportFromAuction,
@@ -201,6 +204,9 @@ __all__ = [
 
     # Species Reference Link Import
     'importSpeciesReferenceLinks',
+
+    # Species Edit Drafts (Site 2)
+    'speciesDrafts', 'speciesDraft',
 
     # BAP Import Workflow
     'uploadBapImport', 'reviewBapImport', 'processBapImport', 'pullBapImportFromAuction',

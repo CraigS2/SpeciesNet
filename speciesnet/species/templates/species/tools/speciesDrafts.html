@@ -1,0 +1,70 @@
+{% extends 'main.html' %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <h3 class="mb-1">Species Drafts</h3>
+    <p class="text-muted">Edits and new species saved by Species Admins, waiting to be published. Open a draft to compare, adjust, approve or reject it.</p>
+
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <div class="col-auto">
+            <label class="form-label small mb-0" for="status">Status</label>
+            <select name="status" id="status" class="form-select form-select-sm">
+                {% for value, label in status_choices %}<option value="{{ value }}" {% if value == status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <label class="form-label small mb-0" for="family">Family</label>
+            <select name="family" id="family" class="form-select form-select-sm">
+                <option value="">All families</option>
+                {% for value, label in family_choices %}<option value="{{ value }}" {% if value == family %}selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <label class="form-label small mb-0" for="author">Started by</label>
+            <select name="author" id="author" class="form-select form-select-sm">
+                <option value="">Anyone</option>
+                {% for user in authors %}<option value="{{ user.id }}" {% if user.id|stringformat:"s" == author %}selected{% endif %}>{{ user.username }}</option>{% endfor %}
+            </select>
+        </div>
+        <div class="col-auto"><button type="submit" class="btn btn-sm btn-primary">Filter</button></div>
+    </form>
+
+    {% if rows %}
+    <div class="table-responsive">
+        <table class="table table-sm align-middle">
+            <thead class="table-light">
+                <tr><th>Species</th><th>Family</th><th>Started by</th><th>Started</th><th>Last saved</th><th>Status</th><th>Reviewer</th></tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td><a href="{% url 'speciesDraft' row.draft.pk %}">{% if row.is_new %}New: {% endif %}<em>{{ row.title }}</em></a></td>
+                    <td>{{ row.family }}</td>
+                    <td>{{ row.author.username|default:"unknown" }}</td>
+                    <td>{{ row.draft.created|date:"Y-m-d" }}</td>
+                    <td>{{ row.last_saved|date:"Y-m-d H:i" }}</td>
+                    <td>
+                        {% if row.draft.review_status == 'APPROVED' %}<span class="badge bg-success">Approved</span>
+                        {% elif row.draft.review_status == 'REJECTED' %}<span class="badge bg-danger">Rejected</span>
+                        {% else %}<span class="badge bg-warning text-dark">Pending</span>{% endif %}
+                    </td>
+                    <td>{% if row.draft.reviewed_by %}{{ row.draft.reviewed_by.username }} {{ row.draft.reviewed_at|date:"Y-m-d" }}{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if page_obj.has_other_pages %}
+    <nav>
+        <ul class="pagination pagination-sm">
+            {% if page_obj.has_previous %}<li class="page-item"><a class="page-link" href="?status={{ status }}&family={{ family }}&author={{ author }}&page={{ page_obj.previous_page_number }}">Previous</a></li>{% endif %}
+            <li class="page-item disabled"><span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span></li>
+            {% if page_obj.has_next %}<li class="page-item"><a class="page-link" href="?status={{ status }}&family={{ family }}&author={{ author }}&page={{ page_obj.next_page_number }}">Next</a></li>{% endif %}
+        </ul>
+    </nav>
+    {% endif %}
+    {% else %}
+    <div class="alert alert-info">No drafts match.</div>
+    {% endif %}
+</div>
+{% endblock content %}

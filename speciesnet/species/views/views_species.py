@@ -360,7 +360,7 @@ def speciesCollectionLocations(request, pk):
     Admins can add, edit, and delete from this page.
     """
     species = get_object_or_404(Species, pk=pk)
-    userCanEdit = user_can_edit_s(request.user, species)
+    userCanEdit = user_can_manage_species_extras(request.user, species)
     if not userCanEdit:
         raise PermissionDenied()
 
@@ -375,7 +375,7 @@ def speciesCollectionLocations(request, pk):
 @login_required(login_url='login')
 def createSpeciesCollectionLocation(request, pk):
     species = get_object_or_404(Species, pk=pk)
-    userCanEdit = user_can_edit_s(request.user, species)
+    userCanEdit = user_can_manage_species_extras(request.user, species)
     if not userCanEdit:
         raise PermissionDenied()
 
@@ -409,7 +409,7 @@ def createSpeciesCollectionLocation(request, pk):
 def editSpeciesCollectionLocation(request, pk):
     location = get_object_or_404(SpeciesCollectionLocation, pk=pk)
     species = location.species
-    userCanEdit = user_can_edit_s(request.user, species)
+    userCanEdit = user_can_manage_species_extras(request.user, species)
     if not userCanEdit:
         raise PermissionDenied()
 
@@ -441,7 +441,7 @@ def editSpeciesCollectionLocation(request, pk):
 def deleteSpeciesCollectionLocation(request, pk):
     location = get_object_or_404(SpeciesCollectionLocation, pk=pk)
     species = location.species
-    userCanEdit = user_can_edit_s(request.user, species)
+    userCanEdit = user_can_manage_species_extras(request.user, species)
     if not userCanEdit:
         raise PermissionDenied()
 

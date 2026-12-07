@@ -10,12 +10,18 @@ from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from species.models import SpeciesImportStaging, SpeciesFeedback
 from species.forms import SpeciesImportStagingForm
+from species.services.species_draft_service import DRAFT_ARCHIVE_NAME
 from species.asn_tools.asn_csv_tools import (import_csv_species_to_staging, commit_species_import_staging,
                                               import_csv_species_reference_links, _reference_link_url_for_cso_species,
                                               SPECIES_REVIEW_TEXT_FIELDS,)
 
 
 _WORD_TOKEN_RE = re.compile(r'\s+|\S+')
+
+
+def _import_archives():
+    """Import archives, without Site 2 species edit drafts (they're reviewed on their own page)."""
+    return ImportArchive.objects.exclude(name=DRAFT_ARCHIVE_NAME)
 
 
 def _redline_html(old_text, new_text):
@@ -129,7 +135,7 @@ def reviewSpeciesImport(request, pk):
     if not user_can_review_species_import(request.user):
         raise PermissionDenied()
 
-    import_archive = get_object_or_404(ImportArchive, pk=pk)
+    import_archive = get_object_or_404(_import_archives(), pk=pk)
     staging_qs = SpeciesImportStaging.objects.filter(import_archive=import_archive).select_related('existing_species')
 
     # Filter by action type if requested
@@ -207,7 +213,7 @@ def reviewSpeciesImportDetail(request, staging_id):
     if not user_can_review_species_import(request.user):
         raise PermissionDenied()
 
-    staging = get_object_or_404(SpeciesImportStaging, pk=staging_id)
+    staging = get_object_or_404(SpeciesImportStaging.objects.exclude(import_archive__name=DRAFT_ARCHIVE_NAME), pk=staging_id)
     import_archive = staging.import_archive
     is_cso_sync = import_archive.source == ImportArchive.ImportSource.CSO_SYNC
     is_new = staging.action == SpeciesImportStaging.ImportAction.NEW
@@ -340,7 +346,7 @@ def approveSpeciesImportBatch(request, pk):
     if not user_can_review_species_import(request.user):
         raise PermissionDenied()
 
-    import_archive = get_object_or_404(ImportArchive, pk=pk)
+    import_archive = get_object_or_404(_import_archives(), pk=pk)
     if request.method == 'POST':
         action_filter = request.POST.get('action_filter', '')
         qs = SpeciesImportStaging.objects.filter(
@@ -397,7 +403,7 @@ def keepAsnTextSpeciesImportBatch(request, pk):
     if not user_can_review_species_import(request.user):
         raise PermissionDenied()
 
-    import_archive = get_object_or_404(ImportArchive, pk=pk)
+    import_archive = get_object_or_404(_import_archives(), pk=pk)
     if request.method == 'POST':
         if import_archive.source != ImportArchive.ImportSource.CSO_SYNC:
             messages.error(request, "Keep ASN Text only applies to CSO sync batches.")
@@ -432,7 +438,7 @@ def rejectSpeciesImportBatch(request, pk):
     if not user_can_review_species_import(request.user):
         raise PermissionDenied()
 
-    import_archive = get_object_or_404(ImportArchive, pk=pk)
+    import_archive = get_object_or_404(_import_archives(), pk=pk)
     if request.method == 'POST':
         action_filter = request.POST.get('action_filter', '')
         qs = SpeciesImportStaging.objects.filter(
@@ -462,7 +468,7 @@ def commitSpeciesImport(request, pk):
     if not user_can_review_species_import(request.user):
         raise PermissionDenied()
 
-    import_archive = get_object_or_404(ImportArchive, pk=pk)
+    import_archive = get_object_or_404(_import_archives(), pk=pk)
     # Same staleness fix as the review list's "to_commit" count: a row
     # already committed on an earlier run must not inflate this number -
     # otherwise this confirmation page would say "commit N records" right

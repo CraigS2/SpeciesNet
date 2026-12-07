@@ -1,0 +1,20 @@
+<!-- Species draft decision (to everyone who saved the draft) — not a page, do not extend main.html -->
+<html>
+<body style="font-family: Arial, sans-serif; color: #212529; max-width: 600px; margin: 0 auto;">
+    <h3 style="margin-bottom: 1rem;">{{ subject }}</h3>
+    <p>Hello {{ payload.recipient_name }},</p>
+    {% if payload.approved %}
+    <p>Your {% if payload.is_new %}new species{% else %}species edit{% endif %} draft for <em>{{ payload.species_name }}</em> was reviewed and published. Thank you!</p>
+    {% else %}
+    <p>Your {% if payload.is_new %}new species{% else %}species edit{% endif %} draft for <em>{{ payload.species_name }}</em> was reviewed and not approved, so the species wasn't changed.</p>
+    {% endif %}
+    {% if payload.note %}
+    <p><strong>Note from the reviewer:</strong><br>{{ payload.note|linebreaksbr }}</p>
+    {% endif %}
+    {% if payload.species_url %}
+    <p style="margin: 2rem 0;">
+        <a href="{{ payload.species_url }}" style="background-color: #198754; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px;">View the species</a>
+    </p>
+    {% endif %}
+</body>
+</html>

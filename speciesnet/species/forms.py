@@ -264,7 +264,9 @@ class CaresSpeciesForm(SpeciesTextNormalizationMixin, ModelForm):
         fields = '__all__'
         exclude = ['render_cares', 'species_instance_count', 'category', 'manage_collection_locations', 'created_by', 'last_edited_by']
         
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, submit_label='Save Species', form_actions=True, **kwargs):
+        # submit_label: 'Save Draft for Review' on the Site 2 draft page; form_actions=False
+        # leaves out the buttons (and the form tag) for a page that wraps the form itself.
         super().__init__(*args, **kwargs)
         self.helper = FormHelper()
         self.helper.form_method = 'post'
@@ -369,11 +371,14 @@ class CaresSpeciesForm(SpeciesTextNormalizationMixin, ModelForm):
                 css_class='mb-3 section-bordered'
             ),
             FormActions(
-                Submit('submit', 'Save Species', css_class='btn btn-success btn-lg'),
+                Submit('submit', submit_label, css_class='btn btn-success btn-lg'),
                 HTML('<a href="{% url \'speciesSearch\' %}" class="btn btn-secondary btn-lg ms-2">Cancel</a>'),
                 css_class='mt-2'
             )
         )
+        if not form_actions:
+            self.helper.layout.fields.pop()
+            self.helper.form_tag = False
 
 class CaresSpeciesForm2(SpeciesTextNormalizationMixin, ModelForm):
     class Meta:

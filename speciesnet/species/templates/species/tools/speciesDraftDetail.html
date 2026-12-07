@@ -1,0 +1,129 @@
+{% extends 'main.html' %}
+{% load crispy_forms_tags %}
+
+{% block content %}
+<div class="container mt-4">
+    <h4>
+        Species Draft: {% if is_new %}New: {% endif %}<em>{{ title }}</em>
+        {% if draft.review_status == 'APPROVED' %}<span class="badge bg-success ms-2">Approved</span>
+        {% elif draft.review_status == 'REJECTED' %}<span class="badge bg-danger ms-2">Rejected</span>
+        {% else %}<span class="badge bg-warning text-dark ms-2">Pending</span>{% endif %}
+    </h4>
+    <p class="text-muted">
+        <a href="{% url 'speciesDrafts' %}">All drafts</a>
+        {% if species %} · <a href="{% url 'caresSpecies' species.pk %}">Species page</a>{% endif %}
+    </p>
+
+    {% if stale_fields %}
+    <div class="alert alert-warning">
+        <strong>The species changed after this draft was saved:</strong> {{ stale_fields|join:", " }}.
+        The form below shows the current values for fields the draft didn't change.
+    </div>
+    {% endif %}
+
+    {% if not is_open %}
+    <div class="alert {% if draft.review_status == 'APPROVED' %}alert-success{% else %}alert-secondary{% endif %}">
+        {{ draft.get_review_status_display }} by {{ draft.reviewed_by.username|default:"unknown" }} on {{ draft.reviewed_at|date:"Y-m-d H:i" }}.
+        {% if draft.review_notes %}<br>Note: {{ draft.review_notes|linebreaksbr }}{% endif %}
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">Field Comparison</div>
+        <div class="card-body p-0">
+            <table class="table table-sm mb-0">
+                <thead class="table-light"><tr><th style="width:24%">Field</th><th style="width:38%">Current</th><th style="width:38%">Draft</th></tr></thead>
+                <tbody>
+                    {% for row in comparison %}
+                    <tr {% if row.changed %}class="table-warning"{% endif %}>
+                        <td><strong>{{ row.label }}</strong></td>
+                        <td>{{ row.current|default:"(empty)" }}</td>
+                        <td>{{ row.proposed|default:"(empty)" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    {% for diff in text_diffs %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">{{ diff.label }}{% if not diff.changed %} <small class="text-muted">(no change)</small>{% endif %}</div>
+        <div class="card-body">
+            {% if diff.changed %}
+                <h6 class="text-muted">Changes <small>(<del class="text-danger">current</del> → <ins class="text-success">draft</ins>)</small></h6>
+                <div class="border rounded p-2" style="white-space:pre-wrap;">{{ diff.redline }}</div>
+            {% else %}
+                <div class="border rounded p-2 small text-muted" style="white-space:pre-wrap;">{{ diff.current|default:"(empty)" }}</div>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+
+    {% if species.species_image or draft_photo_url %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">Photo</div>
+        <div class="card-body row">
+            <div class="col-md-6 text-center mb-2">
+                <div class="fw-bold mb-1">Current</div>
+                {% if species.species_image %}<img src="{{ species.species_image.url }}" alt="Current photo" class="img-fluid border" style="max-height: 240px;">{% else %}<p class="text-muted">None</p>{% endif %}
+            </div>
+            <div class="col-md-6 text-center mb-2">
+                <div class="fw-bold mb-1">Draft</div>
+                {% if draft_photo_url %}<img src="{{ draft_photo_url }}" alt="Draft photo" class="img-fluid border" style="max-height: 240px;">{% else %}<p class="text-muted">No new photo</p>{% endif %}
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">Saved by</div>
+        <ul class="list-group list-group-flush">
+            {% for entry in saved_by %}
+            <li class="list-group-item small">{{ entry.username|default:"unknown" }} · {{ entry.saved_at|slice:":16"|cut:"T" }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    {% if feedback_list %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header">Species Feedback <small class="text-muted">(context for this species)</small></div>
+        <div class="card-body">
+            {% for fb in feedback_list %}
+            <div class="mb-2 pb-2 {% if not forloop.last %}border-bottom{% endif %}">
+                <small class="text-muted">{{ fb.created|date:"Y-m-d" }}</small>
+                <p class="mb-0">{{ fb.comment }}</p>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if is_open %}
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div class="card shadow-sm mb-4">
+            <div class="card-header">Review and publish <small class="text-muted">(adjust any value before approving)</small></div>
+            <div class="card-body">
+                {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+                {% crispy form %}
+                {% if draft_photo_url %}<p class="small text-muted">The draft photo above is published unless you choose a different file.</p>{% endif %}
+            </div>
+        </div>
+        <div class="card shadow-sm mb-4">
+            <div class="card-header">Decision</div>
+            <div class="card-body">
+                <label class="form-label fw-bold" for="review_notes">Note to the editors</label>
+                <textarea name="review_notes" id="review_notes" rows="3" class="form-control">{{ review_notes }}</textarea>
+                <div class="form-text">Optional when approving, required when rejecting. It's included in the email to everyone who saved the draft.</div>
+                <div class="mt-3">
+                    <button type="submit" name="decision" value="approve" class="btn btn-success">Approve and Publish</button>
+                    <button type="submit" name="decision" value="reject" class="btn btn-outline-danger ms-2" formnovalidate>Reject</button>
+                    <a href="{% url 'speciesDrafts' %}" class="btn btn-secondary ms-2">Back to list</a>
+                </div>
+            </div>
+        </div>
+    </form>
+    {% endif %}
+</div>
+{% endblock content %}

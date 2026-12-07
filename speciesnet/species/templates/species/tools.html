@@ -8,6 +8,9 @@
         <p><a href="{% url 'exportSpecies' %}">Export Species to CSV</a></p>
         <p><a href="{% url 'speciesProfilesWithPhotos' %}">View all Species with Photos</a></p>
         <p><a href="{% url 'speciesFeedbackTools' %}">Review Species Feedback Submissions</a></p>
+        {% if is_cares_site %}
+            <p><a href="{% url 'speciesDrafts' %}">Review Species Drafts from Species Admins</a></p>
+        {% endif %}
     </div>
     <div>
         <h3>Collection Location Tools</h3>

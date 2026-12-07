@@ -72,16 +72,61 @@ def user_can_edit_a (cur_user: User, aquarist: User):
     return userCanEdit
 
 def user_can_edit_s (cur_user: User, species: Species):
+    # Direct save to Species. Site 2: staff and is_admin only - Species Admins
+    # save drafts for review instead (Species Edit Drafts P-4, user_can_draft_species).
     created_date = species.created.date()
     today_date = datetime.today().date()
     userCanEdit = False
     if cur_user.is_authenticated:
-        if cur_user.is_staff or cur_user.is_admin or cur_user.is_species_admin: 
+        if cur_user.is_staff or cur_user.is_admin:
+            userCanEdit = True
+        elif getattr(settings, 'SITE_ID', 1) == 2:
+            userCanEdit = False
+        elif cur_user.is_species_admin:
             userCanEdit = True
         elif created_date == today_date:
             if species.created_by == cur_user:
                 userCanEdit = True                   # Allow non-admin creator to edit species on same day of creation
     return userCanEdit
+
+def species_admin_families (cur_user: User):
+    """
+    CARES family codes a Species Admin may draft species edits in: the
+    specialty of every CaresApprover record for the user (one user can hold
+    several). UDF is the Undefined family only, not a catch-all here.
+    """
+    if not cur_user.is_authenticated:
+        return set()
+    return set(CaresApprover.objects.filter(approver=cur_user).values_list('specialty', flat=True))
+
+def user_can_publish_species (cur_user: User):
+    """Create/save Species directly with no species to check against (e.g. Add Species). Mirrors user_can_edit_s."""
+    if not cur_user.is_authenticated:
+        return False
+    if cur_user.is_staff or cur_user.is_admin:
+        return True
+    return cur_user.is_species_admin and getattr(settings, 'SITE_ID', 1) != 2
+
+def user_can_draft_species (cur_user: User, family=None):
+    """
+    Site 2 Species Admin: may save a species draft for review in *family*
+    (any of their families when family is None). Staff and is_admin publish
+    directly and never draft, even if they also have is_species_admin.
+    """
+    if getattr(settings, 'SITE_ID', 1) != 2 or not cur_user.is_authenticated or not cur_user.is_species_admin:
+        return False
+    if cur_user.is_staff or cur_user.is_admin:
+        return False
+    families = species_admin_families(cur_user)
+    return bool(families) if family is None else family in families
+
+def user_can_review_species_drafts (cur_user: User):
+    """Approve/reject species drafts: the species import review rule (staff or is_admin, not the API account)."""
+    return user_can_review_species_import(cur_user)
+
+def user_can_manage_species_extras (cur_user: User, species: Species):
+    """Collection locations: anyone who can edit the species, plus Site 2 Species Admins for their families."""
+    return user_can_edit_s(cur_user, species) or user_can_draft_species(cur_user, species.cares_family)
 
 def user_can_edit_si (cur_user: User, speciesInstance: SpeciesInstance):
     userCanEdit = False

@@ -555,3 +555,71 @@ class SpeciesInstanceExpiredNoticeHandler(ActionHandler):
                 + '\n'.join(row['instance'].name for row in rows)
             ),
         }
+
+
+@register('species_draft_saved')
+class SpeciesDraftSavedHandler(ActionHandler):
+    """Information only: a Site 2 Species Admin saved a species draft; sent to every is_admin user on every save."""
+
+    def validate_payload(self, payload):
+        super().validate_payload(payload)
+        required = {'draft_id', 'to_email', 'recipient_name', 'saver_name', 'species_name', 'review_url'}
+        missing = required.difference(payload.keys())
+        if missing:
+            raise ValueError(f'Missing required species draft payload values: {sorted(missing)}')
+
+    def requires_response(self, action):
+        return False
+
+    def build_email_context(self, action, token=None):
+        payload = action.payload
+        verb = 'for review' if payload.get('first_save') else 'updated'
+        subject = f"Species draft {verb}: {payload['species_name']}"
+        changes = payload.get('changes') or []
+        return {
+            'action': action,
+            'subject': subject,
+            'to_email': payload['to_email'],
+            'reply_to': settings.DEFAULT_FROM_EMAIL,
+            'payload': payload,
+            'changes': changes,
+            'send_to_user': action.user,
+            'archive_name': f"Species draft notice to {payload['to_email']}",
+            'archive_text': (
+                f"To: {payload['recipient_name']} <{payload['to_email']}>\n{subject}\n"
+                f"Saved by {payload['saver_name']} ({payload.get('family', '')})\n" + '\n'.join(changes)
+            ),
+        }
+
+
+@register('species_draft_decided')
+class SpeciesDraftDecidedHandler(ActionHandler):
+    """Information only: a species draft was approved (published) or rejected; sent to everyone who saved it."""
+
+    def validate_payload(self, payload):
+        super().validate_payload(payload)
+        required = {'draft_id', 'to_email', 'recipient_name', 'approved', 'species_name'}
+        missing = required.difference(payload.keys())
+        if missing:
+            raise ValueError(f'Missing required species draft payload values: {sorted(missing)}')
+
+    def requires_response(self, action):
+        return False
+
+    def build_email_context(self, action, token=None):
+        payload = action.payload
+        outcome = 'published' if payload['approved'] else 'not approved'
+        subject = f"Your species draft was {outcome}: {payload['species_name']}"
+        return {
+            'action': action,
+            'subject': subject,
+            'to_email': payload['to_email'],
+            'reply_to': settings.DEFAULT_FROM_EMAIL,
+            'payload': payload,
+            'send_to_user': action.user,
+            'archive_name': f"Species draft decision to {payload['to_email']}",
+            'archive_text': (
+                f"To: {payload['recipient_name']} <{payload['to_email']}>\n{subject}\n"
+                + (f"Note: {payload['note']}" if payload.get('note') else '')
+            ),
+        }

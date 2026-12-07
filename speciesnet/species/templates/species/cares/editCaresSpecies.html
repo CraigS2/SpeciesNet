@@ -17,6 +17,17 @@
                     </h4>
                 </div>
                 <div class="card-body px-4 py-3">
+                    {% if draft_mode %}
+                    <div class="alert alert-warning">
+                        <strong>Draft for review.</strong> Your changes are saved as a draft and published only after a CARES admin reviews them.
+                        {% if draft %}<br><small>Draft started by {{ draft.import_archive.aquarist.username|default:"unknown" }} on {{ draft.import_archive.dateImported|date:"Y-m-d" }}{% with last=draft_saved_by|last %}{% if last %}, last saved by {{ last.username }} on {{ last.saved_at|slice:":10" }}{% endif %}{% endwith %}.</small>{% endif %}
+                    </div>
+                    {% elif open_draft %}
+                    <div class="alert alert-info">
+                        A Species Admin draft is waiting for review for this species.
+                        <a href="{% url 'speciesDraft' open_draft.pk %}">Review the draft</a>
+                    </div>
+                    {% endif %}
                     {% crispy form %}
                 </div>
             </div>
@@ -37,8 +48,20 @@
             </div>
             {% endif %}
 
+            {% if draft_photo_url %}
+            <div><p>&nbsp;</p></div>
+            <div class="card mt-3 species-form-card">
+                <div class="card-header">
+                    <h4 class="my-0">Draft Image <small class="text-muted">(published after review)</small></h4>
+                </div>
+                <div class="card-body text-center">
+                    <img src="{{ draft_photo_url }}" alt="Draft photo" class="img-fluid" style="max-height: 300px;">
+                </div>
+            </div>
+            {% endif %}
+
             <!-- Delete button (only show when editing existing object) -->
-            {% if form.instance.pk %}
+            {% if form.instance.pk and userCanDelete %}
             <div><p>&nbsp;</p></div>
             <div class="card shadow-sm">
                 <div class="card-body px-4 py-3">

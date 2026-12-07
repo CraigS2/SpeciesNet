@@ -346,6 +346,7 @@ class AquaristClubCaresLiaisonListView(LoginRequiredMixin, ListView):
         context = super().get_context_data(**kwargs)
         context['club'] = self.get_club()
         context['userCanEdit'] = self.get_userCanEdit()
+        context['userCanAddSpecies'] = user_can_publish_species(self.request.user) or user_can_draft_species(self.request.user)
         
         # Get base queryset (without pagination and without current filters applied)
         base_queryset = SpeciesInstance.objects.filter(
