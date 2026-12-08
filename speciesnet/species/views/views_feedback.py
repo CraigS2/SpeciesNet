@@ -6,6 +6,8 @@ from .base import *
 from species.models import SpeciesFeedback
 from species.forms import SpeciesFeedbackForm
 from django.core.paginator import Paginator
+from django.http import JsonResponse
+from django.utils.http import url_has_allowed_host_and_scheme
 
 
 VALID_FILTER_VALUES = {'all', 'pending', 'approved'}
@@ -21,6 +23,23 @@ _FILTER_QUERY_STRINGS = {
 def _safe_filter_query(value):
     """Return a hardcoded query string for a validated filter value."""
     return _FILTER_QUERY_STRINGS.get(value, '?filter=all')
+
+
+def user_can_archive_feedback(user, species):
+    """Staff, or anyone who can edit the species (directly or, Site 2 Species Admins, by draft)."""
+    return user.is_staff or user_can_edit_s(user, species) or user_can_draft_species(user, species.cares_family)
+
+
+def open_species_feedback(species):
+    """Unarchived feedback for a species, newest first, for the feedback panel on species and edit pages."""
+    feedback = list(SpeciesFeedback.objects.filter(species=species, approved=False).select_related('user').order_by('-created'))
+    is_cares_site = getattr(settings, 'SITE_ID', 1) == 2
+    for fb in feedback:
+        fb.submitter = fb.user.username if fb.user else (fb.email.split('@')[0] if fb.email else 'Anonymous')
+        # how to reply: Site 2 shows the email (anonymous submitters give one), Site 1 links to the Fishroom
+        fb.contact_email = (fb.email or (fb.user.email if fb.user else '')) if is_cares_site else ''
+        fb.fishroom_user = fb.user if not is_cares_site else None
+    return feedback
 
 
 ### Submit Species Feedback (accessible to all users, anonymous and logged-in)
@@ -223,20 +242,28 @@ def applySpeciesFeedbackPhoto(request, pk):
 
 @login_required(login_url='login')
 def archiveSpeciesFeedback(request, pk):
-    if not request.user.is_staff:
-        raise PermissionDenied()
-    
     feedback = get_object_or_404(SpeciesFeedback, pk=pk)
+    if not user_can_archive_feedback(request.user, feedback.species):
+        raise PermissionDenied()
     
     if request.method == 'POST':
         feedback.approved = True
         feedback.reviewed_by = request.user
         feedback.reviewed_at = timezone.now()
         feedback.save()
-        logger.info('Staff user %s archived feedback %s for species: %s', 
+        logger.info('User %s archived feedback %s for species: %s', 
                    request.user.username, pk, feedback.species.name)
+        # the feedback panel archives in place, keeping unsaved edits on an edit page
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            return JsonResponse({'archived': feedback.id})
         messages.success(request, f'Feedback from "{feedback.name}" has been archived.')
+        next_url = request.POST.get('next', '')
+        if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+            return redirect(next_url)
     
+    if not request.user.is_staff:
+        # the tools page is staff-only
+        return redirect('caresSpecies' if feedback.species.render_cares else 'species', pk=feedback.species.id)
     filter_query = _safe_filter_query(request.GET.get('filter', 'all'))
     return redirect(reverse('speciesFeedbackTools') + filter_query)
 

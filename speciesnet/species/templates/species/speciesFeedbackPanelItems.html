@@ -1,0 +1,39 @@
+{# Body of speciesFeedbackPanel.html; comments are plain, escaped text kept with their line breaks #}
+<p class="small text-muted mb-2">Select the text or use Copy, then paste it into the species form.</p>
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-feedback-copy="all"><i class="bi bi-clipboard"></i> Copy all</button>
+    {% if request.user.is_staff %}
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'speciesFeedbackTools' %}?filter=pending">Species Feedback tools</a>
+    {% endif %}
+</div>
+
+{% for fb in open_feedback %}
+<div class="border rounded p-2 mb-3" data-feedback-item>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+        <div>
+            <small class="text-muted" data-feedback-heading>{{ fb.submitter }}, {{ fb.created|date:"Y-m-d" }}</small>
+            {% if fb.contact_email %}
+                <small class="ms-1"><i class="bi bi-envelope"></i> <span style="user-select: all;">{{ fb.contact_email }}</span></small>
+            {% elif fb.fishroom_user %}
+                <small class="ms-1"><a href="{% url 'aquarist' fb.fishroom_user.id %}" target="_blank" rel="noopener"><i class="bi bi-house"></i> Fishroom</a></small>
+            {% endif %}
+        </div>
+        <div class="d-flex gap-1">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-feedback-copy="one"><i class="bi bi-clipboard"></i> Copy</button>
+            <form method="post" action="{% url 'archiveSpeciesFeedback' fb.id %}" data-feedback-archive>
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button type="submit" class="btn btn-outline-success btn-sm">Archive</button>
+            </form>
+        </div>
+    </div>
+    <div class="bg-light rounded p-2" style="white-space: pre-wrap; user-select: text;" data-feedback-text>{{ fb.comment }}</div>
+    {% if fb.species_image %}
+    <div class="mt-2">
+        <a href="{{ fb.species_image.url }}" target="_blank" rel="noopener"><img src="{{ fb.species_image.url }}" alt="Feedback photo" class="img-thumbnail" style="max-height: 120px;"></a>
+        {% if fb.species_photo_credit %}<div class="small text-muted">Photo by: {{ fb.species_photo_credit }}</div>{% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endfor %}
+<p class="text-muted" data-feedback-empty hidden>All open feedback has been archived.</p>

@@ -13,6 +13,7 @@ from species.services.email_services import send_new_registration_notification, 
 from species.services.bap_service import reassign_bap_genus_example_species
 from species.services.cares_update_service import stamp_review_on_approval
 from species.services import cares_duplicate_service, species_draft_service
+from .views_feedback import open_species_feedback
 from django.core.files.uploadedfile import UploadedFile
 from species.asn_tools.asn_csv_cares_tools import import_legacy_cares_registrations, import_csv_species_external_ids
 
@@ -47,7 +48,9 @@ def caresSpecies(request, pk):
         'speciesReferenceLinks': speciesReferenceLinks,
         'renderCares': renderCares,
         'show_iucn_assessment': show_iucn_assessment,
-        'userCanEdit': userCanEdit    }
+        'userCanEdit': userCanEdit,
+        'open_feedback': open_species_feedback(species) if userCanEdit else [],
+    }
     return render(request, 'species/cares/caresSpecies.html', context)
 
 
@@ -171,6 +174,7 @@ def _editCaresSpeciesDraft(request, species):
         'draft': draft,
         'draft_saved_by': species_draft_service.saved_by(draft) if draft else [],
         'draft_photo_url': species_draft_service.draft_photo_url(draft) if draft else '',
+        'open_feedback': open_species_feedback(species),
     }
     return render(request, 'species/cares/editCaresSpecies.html', context)
 
@@ -212,7 +216,8 @@ def editCaresSpecies(request, pk):
         form = CaresSpeciesForm(instance=species)
 
     context = {'form': form, 'species': species, 'userCanDelete': True,
-               'open_draft': species_draft_service.open_draft(species)}
+               'open_draft': species_draft_service.open_draft(species),
+               'open_feedback': open_species_feedback(species)}
     return render(request, 'species/cares/editCaresSpecies.html', context)
 
 @login_required(login_url='login')
@@ -248,7 +253,8 @@ def editCaresSpecies2(request, pk):         # admin only for full editing of hid
     else:
         form = CaresSpeciesForm2(instance=species)
 
-    context = {'form': form, 'species': species, 'userCanDelete': True}
+    context = {'form': form, 'species': species, 'userCanDelete': True,
+               'open_feedback': open_species_feedback(species)}
     return render(request, 'species/cares/editCaresSpecies.html', context)
 
 ### Delete Species

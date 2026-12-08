@@ -11,6 +11,7 @@ from django.http import Http404
 from species.models import SpeciesFeedback, SpeciesImportStaging
 from species.services import species_draft_service as drafts
 from species.views.views_species_import import _redline_html
+from species.views.views_feedback import open_species_feedback
 
 Review = SpeciesImportStaging.ReviewStatus
 
@@ -134,6 +135,7 @@ def speciesDraft(request, pk):
         'saved_by': drafts.saved_by(draft),
         'stale_fields': drafts.stale_fields(draft) if is_open else [],
         'feedback_list': list(SpeciesFeedback.objects.filter(species=species).order_by('-created')) if species else [],
+        'open_feedback': open_species_feedback(species) if species else [],
         'review_notes': request.POST.get('review_notes', '') if request.method == 'POST' else '',
     }
     return render(request, 'species/tools/speciesDraftDetail.html', context)

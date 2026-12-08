@@ -8,6 +8,7 @@ from .base import *
 from django.conf import settings
 
 from species.services.bap_service import reassign_bap_genus_example_species
+from .views_feedback import open_species_feedback
 
 ### View Species
 
@@ -49,6 +50,7 @@ def species(request, pk):
         'speciesReferenceLinks': speciesReferenceLinks,
         'renderCares': renderCares,
         'userCanEdit': userCanEdit,
+        'open_feedback': open_species_feedback(species) if userCanEdit else [],
         'cform': cform
     }
     record_page_view(PageViewCount.PageType.SPECIES, species.id, request.user.is_authenticated)
@@ -182,7 +184,7 @@ def editSpecies(request, pk):
             messages.error(request, 'Please correct the errors highlighted below.')
     
     form = SpeciesForm2(instance=species)
-    context = {'form': form, 'species': species}
+    context = {'form': form, 'species': species, 'open_feedback': open_species_feedback(species)}
     return render(request, 'species/editSpecies.html', context)
 
 

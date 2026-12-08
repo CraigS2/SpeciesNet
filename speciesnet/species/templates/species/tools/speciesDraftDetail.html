@@ -9,6 +9,7 @@
         {% elif draft.review_status == 'REJECTED' %}<span class="badge bg-danger ms-2">Rejected</span>
         {% else %}<span class="badge bg-warning text-dark ms-2">Pending</span>{% endif %}
     </h4>
+    {% if is_open %}<div class="mb-2">{% include 'species/speciesFeedbackPanel.html' with feedback_panel='side' %}</div>{% endif %}
     <p class="text-muted">
         <a href="{% url 'speciesDrafts' %}">All drafts</a>
         {% if species %} · <a href="{% url 'caresSpecies' species.pk %}">Species page</a>{% endif %}
