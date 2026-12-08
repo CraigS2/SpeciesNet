@@ -3,7 +3,7 @@
 Species Instance tile (Fishroom "Currently Keeping" and the Aquarists page "Recent Updates").
 context = {speciesInstance, show_aquarist}
   show_aquarist adds "updated ... ago by <aquarist>". The whole card opens the species
-  instance through a stretched link; the aquarist link sits above it.
+  instance through an empty stretched link; the aquarist link sits above it.
 Styles: species/speciesInstanceTileStyles.html
 {% endcomment %}
 <div class="col-lg-3 col-md-4 col-sm-6">
@@ -33,8 +33,10 @@ Styles: species/speciesInstanceTileStyles.html
         <!-- Card Body -->
         <div class="card-body">
             <h6 class="card-title mb-2">
-                <a href="{% url 'speciesInstance' speciesInstance.id %}" class="stretched-link text-decoration-none"><em>{{ speciesInstance.species.name }}</em></a>
+                <em>{{ speciesInstance.species.name }}</em>
             </h6>
+            {# empty link: the site's !important link colours would otherwise turn the name blue #}
+            <a href="{% url 'speciesInstance' speciesInstance.id %}" class="stretched-link" aria-label="{{ speciesInstance.species.name }}"></a>
             <div class="mb-2 small text-muted d-flex justify-content-between align-items-center">
                 <span>
                     {% if speciesInstance.collection_point %}
