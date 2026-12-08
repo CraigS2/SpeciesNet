@@ -99,44 +99,9 @@
     <div class="container py-1">
         <h2 class="mb-2">Recent Updates</h2>
         {% if recent_speciesInstances %}
-            <!--div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4 g-4"-->
-            <!--row-cols-1 smallest screen, row-cols-2 small screen, row-cols-3 medium screen, row-cols-4 large screen-->
-            <!--g-4 adds gutter spacing between columns: 1.5 rem or 24 px-->
-            <div class="row row-cols-1 row-cols-sm-1 row-cols-md-2 row-cols-lg-3 row-cols-xl-3 g-3">
+            <div class="row g-4">
                 {% for speciesInstance in recent_speciesInstances %}
-                    <div class="col">
-                        <div class="card h-100 shadow-sm bg-secondary">
-                            <!--p class="card-title fw fs-5">&nbsp;{{speciesInstance.name}}</p-->
-                            <p class="card-title fw fs-6 p-2">&nbsp;{{speciesInstance.name}}</p>
-                            {% if speciesInstance.aquarist_species_image %}
-                                <!-- p-3 adds padding 1 rem or 16 px around the image-->
-                                <img src="{{ speciesInstance.aquarist_species_image.url }}" class="card-img-top p-3" alt="{{ speciesInstance.name }}" 
-                                    style="height: 200px; object-fit: cover;">
-                            {% elif speciesInstance.species.species_image %}
-                                <img src="{{ speciesInstance.species.species_image.url }}" class="card-img-top p-3" alt="{{ speciesInstance.name }}" 
-                                    style="height: 200px; object-fit: cover;">
-                            {% else %}
-                                <img src={% static "images\asn_placeholder_not_found1.png" %} class="card-img-top p-3" alt="{{ speciesInstance.name }}" 
-                                    style="height: 200px; object-fit: cover;">   
-                            {% endif %}                  
-                            <div class="card-body bg-secondary bg-opacity-90">
-                                <p class="card-text">
-                                    <small class="text-muted">
-                                        {{speciesInstance.lastUpdated | timesince}} by
-                                        <a href="{% url 'aquarist' speciesInstance.user.id %}">{{speciesInstance.user.get_display_name}}</a>
-                                    </small>
-                                </p>
-                            </div>
-                            <div class="card-footer bg-secondary bg-opacity-90 border-top-0">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <a href="{% url 'speciesInstance' speciesInstance.id  %}" class="btn btn-sm btn-outline-primary">
-                                        View Details
-                                    </a>
-                                    <span class="badge bg-secondary rounded-pill">ID: {{ speciesInstance.id }}</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    {% include 'species/speciesInstanceTile.html' with show_aquarist=True %}
                 {% endfor %}
             </div>
         {% else %}
@@ -164,4 +129,5 @@
 
 </script>
 
+{% include 'species/speciesInstanceTileStyles.html' %}
 {% endblock content %}

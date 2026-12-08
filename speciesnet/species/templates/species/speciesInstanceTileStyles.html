@@ -1,0 +1,45 @@
+{# Styles for species/speciesInstanceTile.html and the Fishroom's Previously Kept tiles #}
+<style>
+    .species-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15) !important;
+    }
+    
+    .card-img-top-wrapper img {
+        transition: transform 0.3s;
+    }
+    
+    .species-card:hover img {
+        transform: scale(1.05);
+    }
+
+    /* Breeding badge - soft green */
+    .badge-breeding {
+        background-color: #88c9a1;              /* Muted sage green */
+        color: #1e4d2b;                         /* Dark green text */
+    }
+
+    /* Fry badge - soft teal/blue */
+    .badge-raised-fry {
+        background-color: #7ec8d9;              /* Soft teal */
+        color: #1e4d5c;                         /* Dark teal text */
+    }
+
+    /* Available badge - soft amber */
+    .badge-young-available {
+        background-color: #f0c674;              /* Soft amber/gold */
+        color: #5c4a1e;                         /* Dark brown text */
+    }
+
+    /* Available badge - soft amber */
+    .badge-species-log {
+        background-color: rgb(160, 200, 230);   /* Light bluish gray 170, 210, 240 */
+        color: darkslategray;                   /* Dark gray */
+    }
+
+    /* CARES badge - softer red */
+    .badge-cares {
+        background-color: rgb(185, 76, 76);     /* Muted red */
+        color: white;                           /* Light text */
+    }
+</style>
