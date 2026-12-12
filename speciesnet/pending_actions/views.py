@@ -2,7 +2,7 @@ import logging
 
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.forms import SetPasswordForm
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse_lazy
 from django.utils import timezone
@@ -274,6 +274,9 @@ class CaresRegistrationUpdateView(View):
     TEMPLATES = {
         'cares_registration_update_individual': 'pending_actions/cares_update_individual.html',
         'cares_registration_update_liaison': 'pending_actions/cares_update_liaison.html',
+        # self-service requests from the Registration Lookup page use the same pages
+        'cares_registration_request_individual': 'pending_actions/cares_update_individual.html',
+        'cares_registration_request_liaison': 'pending_actions/cares_update_liaison.html',
     }
     done_template_name = 'pending_actions/cares_update_done.html'
 
@@ -312,9 +315,9 @@ class CaresRegistrationUpdateView(View):
             return render(request, 'pending_actions/expired.html', {'action': self.action}, status=410)
         return super().dispatch(request, *args, **kwargs)
 
-    def _context(self, registrations):
+    def _context(self, registrations, read_only=()):
         from django.conf import settings
-        from species.services.cares_update_service import LIAISON_SLUG, club_for_action, review_anchor
+        from species.services.cares_update_service import LIAISON_PAGE_SLUGS, REQUEST_SLUGS, club_for_action, review_anchor
 
         today = timezone.localdate()
         rows = []
@@ -325,22 +328,26 @@ class CaresRegistrationUpdateView(View):
                 'is_expired': reg.status == reg.CaresRegistrationStatus.EXPIRED,
                 'months_since_review': ((today - anchor).days // 30) if anchor else None,
             })
+        read_only_rows = [{'registration': reg, 'read_only': True} for reg in read_only]
         context = {
             'action': self.action,
             'payload': self.action.payload,
             'rows': rows,
+            'read_only_rows': read_only_rows,
+            'on_request': self.action.action_type.slug in REQUEST_SLUGS,
             'admin_email': settings.ADMIN_EMAIL,
         }
-        if self.action.action_type.slug == LIAISON_SLUG:
+        if self.action.action_type.slug in LIAISON_PAGE_SLUGS:
             members = {}
-            for row in rows:
+            for row in rows + read_only_rows:
                 reg = row['registration']
                 key = (reg.aquarist_email or '').strip().lower()
                 member = members.setdefault(key, {'aquarist_name': reg.aquarist_name, 'aquarist_email': reg.aquarist_email, 'rows': []})
                 member['rows'].append(row)
             member_list = sorted(members.values(), key=lambda m: m['aquarist_name'].lower())
             for member in member_list:
-                member['oldest_months'] = max((r['months_since_review'] or 0) for r in member['rows'])
+                member['oldest_months'] = max((r.get('months_since_review') or 0) for r in member['rows'])
+                member['editable_count'] = sum(1 for r in member['rows'] if not r.get('read_only'))
             context.update({
                 'club': club_for_action(self.action),
                 'members': member_list,
@@ -349,14 +356,28 @@ class CaresRegistrationUpdateView(View):
         return context
 
     def get(self, request, *args, **kwargs):
-        from species.services.cares_update_service import allowed_registrations
-        context = self._context(allowed_registrations(self.action))
+        from species.services.cares_update_service import allowed_registrations, read_only_registrations
+        context = self._context(allowed_registrations(self.action), read_only_registrations(self.action))
         return render(request, self.TEMPLATES[self.action.action_type.slug], context)
 
     def post(self, request, *args, **kwargs):
         from django.conf import settings
         from species.services.cares_update_service import allowed_registrations, apply_registration_updates
-        results = apply_registration_updates(self.action, allowed_registrations(self.action), request.POST)
+        # a row's Update button saves only that row ('only' = its registration id)
+        only = request.POST.get('only', '')
+        only_id = int(only) if only.isdigit() else None
+        if only and only_id is None:
+            raise Http404('Unknown registration.')
+        results = apply_registration_updates(self.action, allowed_registrations(self.action), request.POST, only_id=only_id)
+        if request.headers.get('x-requested-with') == 'XMLHttpRequest':
+            if not results:
+                return JsonResponse({'error': 'This registration can no longer be updated on this link.'}, status=400)
+            result = results[0]
+            return JsonResponse({
+                'id': result['registration'].id,
+                'closed': result['registration'].status == result['registration'].CaresRegistrationStatus.CLOSED,
+                'lines': result['lines'],
+            })
         context = {
             'action': self.action,
             'results': results,

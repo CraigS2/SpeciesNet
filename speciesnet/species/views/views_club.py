@@ -5,6 +5,7 @@ Handles club profiles, member management, and club administration
 ## TODO Review ALL  if request.method == 'POST': statements and confirm/add else to handle validation feedback to user if bad data entered
 
 from .base import *
+from django.http import Http404
 
 ### View All Clubs
 
@@ -127,7 +128,8 @@ def editAquaristClub(request, pk):
         else:
             form = AquaristClubForm2(instance=aquaristClub)
 
-    context = {'form':  form, 'aquaristClub': aquaristClub}
+    # the club-admin API is Site 1 only
+    context = {'form':  form, 'aquaristClub': aquaristClub, 'show_club_api_key': site_id == 1}
     return render(request, 'species/editAquaristClub.html', context)
 
 
@@ -493,6 +495,8 @@ def generateClubApiKey(request, pk):
     Gated by the same ``user_can_edit_club`` permission used for all club-admin
     actions.
     """
+    if getattr(settings, 'SITE_ID', 1) != 1:
+        raise Http404()     # the club-admin API is Site 1 only
     club = get_object_or_404(AquaristClub, pk=pk)
     if not user_can_edit_club(request.user, club):
         return HttpResponseForbidden('You do not have permission to manage this club.')
@@ -513,6 +517,8 @@ def revokeClubApiKey(request, pk):
     Gated by the same ``user_can_edit_club`` permission used for all club-admin
     actions.
     """
+    if getattr(settings, 'SITE_ID', 1) != 1:
+        raise Http404()     # the club-admin API is Site 1 only
     club = get_object_or_404(AquaristClub, pk=pk)
     if not user_can_edit_club(request.user, club):
         return HttpResponseForbidden('You do not have permission to manage this club.')

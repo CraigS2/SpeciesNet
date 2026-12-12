@@ -11,7 +11,7 @@
                 <tbody>
                     {% for result in results %}
                     <tr>
-                        <td>{% if result.registration.aquarist_name and action.action_type.slug == 'cares_registration_update_liaison' %}{{ result.registration.aquarist_name }}: {% endif %}<em>{{ result.species_name }}</em></td>
+                        <td>{% if result.registration.aquarist_name and 'liaison' in action.action_type.slug %}{{ result.registration.aquarist_name }}: {% endif %}<em>{{ result.species_name }}</em></td>
                         <td>{{ result.lines|join:"; " }}</td>
                     </tr>
                     {% endfor %}

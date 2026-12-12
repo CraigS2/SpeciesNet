@@ -4,16 +4,25 @@
 <div class="container-fluid mt-4">
     <div class="card shadow-sm">
         <div class="card-body p-4">
-            <h3 class="mb-2">CARES registration review for {{ payload.aquarist_name }}</h3>
+            <h3 class="mb-2">{% if on_request %}CARES registrations for{% else %}CARES registration review for{% endif %} {{ payload.aquarist_name }}</h3>
+            {% if on_request %}
+            <p class="mb-1">
+                These are the CARES registrations on file for you. For approved species, untick <strong>Currently keep</strong> if you no longer have the species,
+                and tick or untick <strong>Breeding Group</strong> and <strong>Young Available</strong> so they're current. Use <strong>Update</strong> to save one species,
+                or <strong>Confirm and Update All Registrations</strong> to save them all. Saving with no changes still confirms a registration.
+            </p>
+            {% if read_only_rows %}<p class="text-muted small mb-1">Registrations that aren't approved yet are shown for information and can be updated once they are approved.</p>{% endif %}
+            {% else %}
             <p class="mb-1">
                 Please check each species below. Untick <strong>Currently keep</strong> if you no longer have the species, and tick or untick
-                <strong>Breeding Group</strong> and <strong>Young Available</strong> so they're current. Then click <strong>Confirm and Update My Registrations</strong>.
-                Saving with no changes still confirms your registrations.
+                <strong>Breeding Group</strong> and <strong>Young Available</strong> so they're current. Then click <strong>Confirm and Update All Registrations</strong>.
+                Saving with no changes still confirms your registrations. <strong>Update</strong> saves just that species.
             </p>
+            {% endif %}
             <p class="text-muted small mb-1">This link works until {{ action.expires_at|date:"F j, Y" }}. You can come back and change your answers until then.</p>
             <p class="text-muted small">Closing removes the registration.{% if admin_email %} If you close one by mistake, contact {{ admin_email }}.{% endif %}</p>
 
-            {% if rows %}
+            {% if rows or read_only_rows %}
             <form method="post" id="cares-update-form">
                 {% csrf_token %}
                 <div class="table-responsive">
@@ -21,10 +30,11 @@
                         {% include 'pending_actions/_cares_update_head.html' %}
                         <tbody>
                             {% for row in rows %}{% include 'pending_actions/_cares_update_row.html' %}{% endfor %}
+                            {% for row in read_only_rows %}{% include 'pending_actions/_cares_update_readonly_row.html' %}{% endfor %}
                         </tbody>
                     </table>
                 </div>
-                <button type="submit" class="btn btn-success">Confirm and Update My Registrations</button>
+                {% if rows %}<button type="submit" class="btn btn-success">Confirm and Update All Registrations</button>{% endif %}
             </form>
             {% include 'pending_actions/_cares_update_script.html' %}
             {% else %}

@@ -1,0 +1,41 @@
+<!-- CARES liaison self-service request email (Registration Lookup) — not a page, do not extend main.html -->
+<html>
+<body style="font-family: Arial, sans-serif; color: #212529; max-width: 760px; margin: 0 auto;">
+    <h3 style="margin-bottom: 1rem;">{% if club %}{{ club.acronym }}: {% endif %}club CARES registrations</h3>
+    <p>Hello {{ liaison_name|default:"CARES Liaison" }},</p>
+    <p>
+        You asked for the CARES registrations of {% if club %}{{ club.name }}{% else %}your club{% endif %}, where you are the CARES Liaison.
+        Here they are, by member:
+    </p>
+    {% for member in members %}
+    <h4 style="margin: 1rem 0 0.25rem;">{{ member.aquarist_name }}</h4>
+    {% include 'pending_actions/_cares_request_email_table.html' with registrations=member.registrations show_club=False %}
+    {% endfor %}
+    {% if update_url %}
+    <p>
+        As CARES Liaison you can update the approved registrations for your members on the review page. Registrations that aren't approved
+        yet are shown there for information only. Members are emailed if you close a registration for them.
+    </p>
+    <p style="margin: 2rem 0;">
+        <a href="{{ update_url }}" style="background-color: #198754; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px;">
+            Review club registrations
+        </a>
+    </p>
+    <p style="color: #6c757d; font-size: 0.9em;">
+        If the button above doesn't work, copy and paste this link:<br>{{ update_url }}
+    </p>
+    <p style="color: #6c757d; font-size: 0.9em;">
+        This link works until {{ expires_at|date:"F j, Y" }}. Please do not forward it: anyone with the link can update these registrations.
+    </p>
+    {% else %}
+    <p>These registrations can be updated here once they are approved.</p>
+    {% endif %}
+    <p style="color: #6c757d; font-size: 0.9em;">
+        You can request a new email from the Registration Lookup page {{ throttle_text }}.{% if update_url %} A new request replaces this link.{% endif %}
+    </p>
+    {% if admin_email and update_url %}
+    <p style="color: #6c757d; font-size: 0.9em;">If a registration is closed by mistake, contact {{ admin_email }}.</p>
+    {% endif %}
+    <p style="color: #6c757d; font-size: 0.9em;">This message was sent from CARES Species registration tools.</p>
+</body>
+</html>

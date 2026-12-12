@@ -6,10 +6,64 @@ document.querySelectorAll('.keep-box').forEach(function (box) {
         box.closest('tr').classList.toggle('text-muted', !box.checked);
     });
 });
-document.getElementById('cares-update-form').addEventListener('submit', function (event) {
-    var closing = document.querySelectorAll('.keep-box:not(:checked)').length;
-    if (closing && !window.confirm('Close ' + closing + ' registration(s)? This removes them from the active CARES list.')) {
-        event.preventDefault();
+
+(function () {
+    var form = document.getElementById('cares-update-form');
+    if (!form) return;
+
+    // A row's Update button saves just that row in place, keeping unsaved changes in other rows.
+    function updateRow(button) {
+        var row = button.closest('tr');
+        var status = row.querySelector('.row-status');
+        var keep = row.querySelector('.keep-box');
+        if (!keep.checked && !window.confirm('Close this registration? This removes it from the active CARES list.')) return;
+        var data = new FormData();
+        data.append('csrfmiddlewaretoken', form.querySelector('[name=csrfmiddlewaretoken]').value);
+        data.append('only', button.value);
+        row.querySelectorAll('input').forEach(function (input) {
+            if (input.type === 'hidden' || input.checked) data.append(input.name, input.value);
+        });
+        button.disabled = true;
+        status.className = 'small ms-1 row-status text-muted';
+        status.textContent = 'Saving...';
+        fetch(window.location.href, {method: 'POST', body: data, headers: {'X-Requested-With': 'XMLHttpRequest'}})
+            .then(function (response) {
+                return response.json().then(function (body) { return {ok: response.ok, body: body}; });
+            })
+            .then(function (result) {
+                if (!result.ok) throw new Error(result.body.error || 'Not saved');
+                if (result.body.closed) {
+                    status.className = 'small ms-1 row-status text-danger';
+                    status.textContent = 'Closed';
+                    row.classList.add('text-muted');
+                    row.querySelectorAll('input').forEach(function (input) {
+                        if (input.type === 'hidden') input.remove(); else input.disabled = true;
+                    });
+                    return;
+                }
+                var badge = row.querySelector('.expired-badge');
+                if (badge) badge.remove();
+                status.className = 'small ms-1 row-status text-success';
+                status.textContent = 'Updated today' + (result.body.lines.length ? ': ' + result.body.lines.join('; ') : '');
+                button.disabled = false;
+            })
+            .catch(function (error) {
+                status.className = 'small ms-1 row-status text-danger';
+                status.textContent = error.message === 'Not saved' || !error.message ? 'Not saved, please try again' : error.message;
+                button.disabled = false;
+            });
     }
-});
+
+    form.addEventListener('submit', function (event) {
+        if (event.submitter && event.submitter.name === 'only') {
+            event.preventDefault();
+            updateRow(event.submitter);
+            return;
+        }
+        var closing = form.querySelectorAll('.keep-box:not(:checked):not(:disabled)').length;
+        if (closing && !window.confirm('Close ' + closing + ' registration(s)? This removes them from the active CARES list.')) {
+            event.preventDefault();
+        }
+    });
+})();
 </script>

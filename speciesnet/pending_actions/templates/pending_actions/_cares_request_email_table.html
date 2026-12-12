@@ -1,0 +1,27 @@
+{# Self-service request emails: one registration table. context = {registrations, show_club} #}
+<table style="border-collapse: collapse; margin: 0.5rem 0 1rem; width: 100%; font-size: 0.9em;">
+    <tr style="background: #f1f3f5;">
+        <th style="text-align: left; padding: 6px; border: 1px solid #d9dee3;">Species</th>
+        {% if show_club %}<th style="text-align: left; padding: 6px; border: 1px solid #d9dee3;">Club</th>{% endif %}
+        <th style="text-align: left; padding: 6px; border: 1px solid #d9dee3;">Family</th>
+        <th style="text-align: left; padding: 6px; border: 1px solid #d9dee3;">CARES Classification</th>
+        <th style="text-align: left; padding: 6px; border: 1px solid #d9dee3;">Status</th>
+        <th style="text-align: left; padding: 6px; border: 1px solid #d9dee3;">Breeding Group</th>
+        <th style="text-align: left; padding: 6px; border: 1px solid #d9dee3;">Young Available</th>
+        <th style="text-align: left; padding: 6px; border: 1px solid #d9dee3;">Submitted</th>
+        <th style="text-align: left; padding: 6px; border: 1px solid #d9dee3;">Last Updated</th>
+    </tr>
+    {% for reg in registrations %}
+    <tr>
+        <td style="padding: 6px; border: 1px solid #d9dee3;"><em>{% if reg.species %}{{ reg.species.name }}{% else %}{{ reg.name }}{% endif %}</em></td>
+        {% if show_club %}<td style="padding: 6px; border: 1px solid #d9dee3;">{{ reg.affiliate_club.acronym|default:"" }}</td>{% endif %}
+        <td style="padding: 6px; border: 1px solid #d9dee3;">{% if reg.species %}{{ reg.species.get_cares_family_display }}{% endif %}</td>
+        <td style="padding: 6px; border: 1px solid #d9dee3;">{% if reg.species %}{{ reg.species.get_cares_classification_display }}{% endif %}</td>
+        <td style="padding: 6px; border: 1px solid #d9dee3;{% if reg.status == 'EXPI' %} color: #b02a37;{% endif %}">{{ reg.get_status_display }}</td>
+        <td style="padding: 6px; border: 1px solid #d9dee3;">{{ reg.species_has_spawned|yesno:"Yes,No" }}</td>
+        <td style="padding: 6px; border: 1px solid #d9dee3;">{{ reg.young_available|yesno:"Yes,No" }}</td>
+        <td style="padding: 6px; border: 1px solid #d9dee3;">{{ reg.date_requested|date:"Y-m-d" }}</td>
+        <td style="padding: 6px; border: 1px solid #d9dee3;">{% if reg.last_report_date %}{{ reg.last_report_date|date:"Y-m-d" }}{% else %}Never{% endif %}</td>
+    </tr>
+    {% endfor %}
+</table>

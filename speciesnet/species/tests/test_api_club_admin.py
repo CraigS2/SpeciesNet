@@ -3,6 +3,7 @@ Tests for club-admin API key lifecycle and club-admin REST endpoints.
 """
 from datetime import date
 
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -78,6 +79,22 @@ class ClubApiKeyLifecycleTest(MinimalTestCase):
         response = self.client.post(reverse('generateClubApiKey', kwargs={'pk': self.club.pk}))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'club_')
+
+    def test_edit_club_page_shows_api_key_section_on_site1(self):
+        self.client.login(username='club_admin', password='pass123')
+        response = self.client.get(reverse('editAquaristClub', kwargs={'pk': self.club.pk}))
+        self.assertContains(response, 'Club Admin API Key')
+
+    @override_settings(SITE_ID=2)
+    def test_api_key_section_and_actions_hidden_on_site2(self):
+        self.client.login(username='club_admin', password='pass123')
+        response = self.client.get(reverse('editAquaristClub', kwargs={'pk': self.club.pk}))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'Club Admin API Key')
+        self.assertEqual(self.client.post(reverse('generateClubApiKey', kwargs={'pk': self.club.pk})).status_code, 404)
+        self.assertEqual(self.client.post(reverse('revokeClubApiKey', kwargs={'pk': self.club.pk})).status_code, 404)
+        self.club.refresh_from_db()
+        self.assertFalse(self.club.has_club_api_key)
 
 
 class ClubAdminApiTest(MinimalTestCase):

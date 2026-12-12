@@ -279,17 +279,22 @@ class RegistrationLookupSummaryEmailTests(TestCase):
         self.assertEqual(mail.outbox[0].subject, 'Your CARES Registrations Summary')
         self.assertIn('Julidochromis marksmithi', mail.outbox[0].body)
 
+    LOOKUP_MESSAGE = 'If CARES registrations are linked to this address, an email will be sent.'
+
     def test_lookup_with_matching_email_sends_email_and_hides_details(self):
+        # the lookup now sends the self-service request email (registrations plus, when approved, an update link)
         response = self.client.post(reverse('registrationLookup'), {'email': 'alice@example.com'})
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'species/cares/registrationLookup.html')
-        self.assertContains(response, 'has been sent to alice@example.com')
+        self.assertContains(response, self.LOOKUP_MESSAGE)
         self.assertNotContains(response, 'Julidochromis marksmithi')
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ['alice@example.com'])
+        self.assertEqual(mail.outbox[0].subject, 'Your CARES registrations')
+        self.assertIn('Julidochromis marksmithi', mail.outbox[0].body)
 
     def test_lookup_with_unmatched_email_sends_no_email_but_same_message(self):
         response = self.client.post(reverse('registrationLookup'), {'email': 'nobody@example.com'})
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'has been sent to nobody@example.com')
+        self.assertContains(response, self.LOOKUP_MESSAGE)
         self.assertEqual(len(mail.outbox), 0)

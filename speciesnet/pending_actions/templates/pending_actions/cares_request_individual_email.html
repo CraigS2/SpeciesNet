@@ -1,0 +1,36 @@
+<!-- CARES self-service request email (Registration Lookup) — not a page, do not extend main.html -->
+<html>
+<body style="font-family: Arial, sans-serif; color: #212529; max-width: 760px; margin: 0 auto;">
+    <h3 style="margin-bottom: 1rem;">Your CARES registrations</h3>
+    <p>Hello {{ aquarist_name }},</p>
+    <p>You asked for the CARES registrations on file for {{ to_email }}. Here they are:</p>
+    {% include 'pending_actions/_cares_request_email_table.html' with show_club=True %}
+    {% if update_url %}
+    <p>
+        You can update your approved registrations on the review page: confirm them, change Breeding Group and Young Available,
+        or tell us you no longer keep a species. Expired registrations become active again as soon as you confirm them.
+        Registrations that aren't approved yet can't be changed until they are approved.
+    </p>
+    <p style="margin: 2rem 0;">
+        <a href="{{ update_url }}" style="background-color: #198754; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px;">
+            Review my registrations
+        </a>
+    </p>
+    <p style="color: #6c757d; font-size: 0.9em;">
+        If the button above doesn't work, copy and paste this link:<br>{{ update_url }}
+    </p>
+    <p style="color: #6c757d; font-size: 0.9em;">
+        This link works until {{ expires_at|date:"F j, Y" }}. Please do not forward it: anyone with the link can update these registrations.
+    </p>
+    {% else %}
+    <p>Your registrations can be updated here once they are approved.</p>
+    {% endif %}
+    <p style="color: #6c757d; font-size: 0.9em;">
+        You can request a new email from the Registration Lookup page {{ throttle_text }}.{% if update_url %} A new request replaces this link.{% endif %}
+    </p>
+    {% if admin_email and update_url %}
+    <p style="color: #6c757d; font-size: 0.9em;">If you close a registration by mistake, contact {{ admin_email }}.</p>
+    {% endif %}
+    <p style="color: #6c757d; font-size: 0.9em;">This message was sent from CARES Species registration tools.</p>
+</body>
+</html>

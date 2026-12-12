@@ -3,12 +3,17 @@
     <td class="text-center"><input type="hidden" name="row_{{ reg.id }}" value="1"><input class="form-check-input keep-box" type="checkbox" name="keep_{{ reg.id }}" aria-label="Currently keep" checked></td>
     <td>
         <a href="{% url 'caresRegistration' reg.id %}" target="_blank" rel="noopener"><em>{% if reg.species %}{{ reg.species.name }}{% else %}{{ reg.name }}{% endif %}</em></a>
-        {% if row.is_expired %}<span class="badge bg-warning text-dark ms-1">Expired</span>{% endif %}
+        {% if row.is_expired %}<span class="badge bg-warning text-dark ms-1 expired-badge">Expired</span>{% endif %}
     </td>
     <td>{% if reg.species %}{{ reg.species.get_cares_classification_display }}{% endif %}</td>
     <td>{{ reg.date_requested|date:"Y-m-d" }}</td>
     <td>{% if reg.last_report_date %}{{ reg.last_report_date|date:"Y-m-d" }}{% else %}Never{% endif %}</td>
     <td class="text-center"><input class="form-check-input flag-box" type="checkbox" name="bg_{{ reg.id }}" aria-label="Breeding Group" {% if reg.species_has_spawned %}checked{% endif %}></td>
     <td class="text-center"><input class="form-check-input flag-box" type="checkbox" name="ya_{{ reg.id }}" aria-label="Young Available" {% if reg.young_available %}checked{% endif %}></td>
+    <td class="text-nowrap">
+        {# saves only this row; without JavaScript it submits the form with only=<id> #}
+        <button type="submit" name="only" value="{{ reg.id }}" class="btn btn-outline-success btn-sm row-update">Update</button>
+        <span class="small ms-1 row-status" aria-live="polite"></span>
+    </td>
 </tr>
 {% endwith %}

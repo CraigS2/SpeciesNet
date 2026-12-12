@@ -1,9 +1,11 @@
 """
 CARES Registration periodic update - Site 2.
 
-See "CARES Registration Periodic Update — Requirements.md". This module holds:
+See "CARES Registration Periodic Update — Requirements.md" and
+"CARES Registration Self-Service Update — Requirements.md". This module holds:
   - the shared "due for review" rule
   - the two staff email campaigns (individual aquarists, then club liaisons)
+  - the self-service requests from the Registration Lookup page
   - the save routine used by both login-free update pages
   - the nightly expire/close lifecycle
   - the Site 2 side of the real-time Reopen
@@ -16,7 +18,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import DateField
+from django.db.models import DateField, Q
 from django.db.models.functions import Coalesce, Lower, TruncDate
 from django.urls import reverse
 from django.utils import timezone
@@ -32,12 +34,21 @@ Status = CaresRegistration.CaresRegistrationStatus
 INDIVIDUAL_SLUG = 'cares_registration_update_individual'
 LIAISON_SLUG = 'cares_registration_update_liaison'
 CLOSED_BY_LIAISON_SLUG = 'cares_registration_closed_by_liaison'
-UPDATE_SLUGS = (INDIVIDUAL_SLUG, LIAISON_SLUG)
+UPDATE_SLUGS = (INDIVIDUAL_SLUG, LIAISON_SLUG)   # admin campaigns: the only requests that count toward expiry
+# Self-service requests (Registration Lookup): their own slugs, so campaign listings,
+# liaison follow-ups, expiry and the update overview never see them.
+REQUEST_INDIVIDUAL_SLUG = 'cares_registration_request_individual'
+REQUEST_LIAISON_SLUG = 'cares_registration_request_liaison'
+REQUEST_SLUGS = (REQUEST_INDIVIDUAL_SLUG, REQUEST_LIAISON_SLUG)
+INDIVIDUAL_PAGE_SLUGS = (INDIVIDUAL_SLUG, REQUEST_INDIVIDUAL_SLUG)
+LIAISON_PAGE_SLUGS = (LIAISON_SLUG, REQUEST_LIAISON_SLUG)
 
 KIND_INDIVIDUAL = 'individual'
 KIND_LIAISON = 'liaison'
 
 REVIEWABLE_STATUSES = [Status.APPROVED, Status.EXPIRED]
+# listed read-only on self-service emails and pages (Declined only while recent)
+READ_ONLY_STATUSES = [Status.OPEN, Status.PENDING, Status.RESUBMIT]
 DEFAULT_AFFILIATE_CLUB_ID = 1   # internal 'Cares For Individuals' club - no liaison
 EMAIL_STAGGER_SECONDS = 2       # spacing between queued campaign emails (SMTP rate limits)
 LIAISON_FOLLOW_UP_MIN_DAYS = 7  # scheduled liaison runs only follow up campaigns at least this old
@@ -462,6 +473,104 @@ def scheduled_liaison_follow_up_target(today=None, min_age_days=LIAISON_FOLLOW_U
 
 
 # ---------------------------------------------------------------------------
+# Self-service requests from the Registration Lookup page
+# ---------------------------------------------------------------------------
+
+def listed_registrations(queryset):
+    """
+    Registrations a self-service email and page list: Approved and Expired (editable),
+    Open, Pending and Resubmitted (read-only), and Declined within the last
+    CARES_SELF_REQUEST_DECLINED_DAYS (by lastUpdated, as there is no decline date).
+    Closed is never listed.
+    """
+    declined_since = timezone.now() - timedelta(days=settings.CARES_SELF_REQUEST_DECLINED_DAYS)
+    return queryset.filter(
+        Q(status__in=REVIEWABLE_STATUSES + READ_ONLY_STATUSES) |
+        Q(status=Status.DECLINED, lastUpdated__gte=declined_since)
+    ).select_related('species', 'affiliate_club')
+
+
+def is_editable(registration):
+    return registration.status in REVIEWABLE_STATUSES
+
+
+def _throttled(slug, recipient_key):
+    since = timezone.now() - timedelta(minutes=settings.CARES_SELF_REQUEST_THROTTLE_MINUTES)
+    return PendingAction.objects.filter(
+        action_type__slug=slug, payload__recipient_key=recipient_key, created_at__gte=since,
+    ).exists()
+
+
+def send_self_requests(email):
+    """
+    Registration Lookup: queue the individual request email for the address's own
+    registrations, and one liaison request email per club it is CARES liaison for.
+    Each kind is throttled per address. Returns what was queued, for logging and
+    tests; the page shows the same message whatever happens.
+    """
+    key = (email or '').strip().lower()
+    result = {'individual': None, 'liaison': [], 'blocked': False, 'throttled': []}
+    if not key:
+        return result
+    if key in _blocked_emails():
+        result['blocked'] = True
+        return result
+    site_url = _site_url()
+    index = 0
+
+    own = sorted(listed_registrations(CaresRegistration.objects.filter(aquarist_email__iexact=key)),
+                 key=lambda reg: reg.species.name if reg.species else reg.name)
+    if own:
+        if _throttled(REQUEST_INDIVIDUAL_SLUG, key):
+            result['throttled'].append(KIND_INDIVIDUAL)
+        else:
+            action_type = _get_action_type(REQUEST_INDIVIDUAL_SLUG)
+            _cancel_superseded(action_type, recipient_key=key)
+            newest = max(own, key=lambda reg: reg.date_requested)
+            result['individual'] = _queue_action(action_type, {
+                'kind': KIND_INDIVIDUAL,
+                'recipient_key': key,
+                'to_email': email.strip(),
+                'aquarist_name': newest.aquarist_name,
+                'registration_ids': [reg.id for reg in own],
+                'site_url': site_url,
+                'token': '',
+            }, index)
+            index += 1
+
+    clubs = AquaristClub.objects.filter(cares_liason_email__iexact=key).exclude(pk=DEFAULT_AFFILIATE_CLUB_ID).order_by('name')
+    club_regs = []
+    for club in clubs:
+        regs = list(listed_registrations(CaresRegistration.objects.filter(affiliate_club=club))
+                    .exclude(aquarist_email__isnull=True).exclude(aquarist_email=''))
+        if regs:
+            club_regs.append((club, regs))
+    if club_regs:
+        if _throttled(REQUEST_LIAISON_SLUG, key):
+            result['throttled'].append(KIND_LIAISON)
+        else:
+            action_type = _get_action_type(REQUEST_LIAISON_SLUG)
+            for club, regs in club_regs:
+                _cancel_superseded(action_type, club_id=club.id)
+                regs.sort(key=lambda reg: (reg.aquarist_name.lower(), reg.species.name if reg.species else reg.name))
+                result['liaison'].append(_queue_action(action_type, {
+                    'kind': KIND_LIAISON,
+                    'recipient_key': key,
+                    'club_id': club.id,
+                    'to_email': club.cares_liason_email.strip(),
+                    'liaison_name': club.cares_liaison_name or '',
+                    'registration_ids': [reg.id for reg in regs],
+                    'site_url': site_url,
+                    'token': '',
+                }, index))
+                index += 1
+
+    logger.info('CARES self-service request for %s: individual=%s liaison clubs=%d throttled=%s',
+                key, bool(result['individual']), len(result['liaison']), ','.join(result['throttled']) or 'none')
+    return result
+
+
+# ---------------------------------------------------------------------------
 # Update pages: which rows a token may edit, and the shared save routine
 # ---------------------------------------------------------------------------
 
@@ -482,7 +591,7 @@ def allowed_registrations(action):
         status__in=REVIEWABLE_STATUSES,
     ).select_related('species')
 
-    if action.action_type.slug == INDIVIDUAL_SLUG:
+    if action.action_type.slug in INDIVIDUAL_PAGE_SLUGS:
         regs = [reg for reg in qs if (reg.aquarist_email or '').strip().lower() == payload.get('recipient_key')]
         return sorted(regs, key=lambda reg: reg.species.name if reg.species else reg.name)
 
@@ -496,21 +605,41 @@ def allowed_registrations(action):
     return sorted(regs, key=lambda reg: (reg.aquarist_name.lower(), reg.species.name if reg.species else reg.name))
 
 
+def read_only_registrations(action):
+    """
+    Self-service pages also list the link's registrations that can't be changed yet
+    (Open, Pending, Resubmitted, recent Declined), filtered live. Campaign pages list none.
+    """
+    if action.action_type.slug not in REQUEST_SLUGS:
+        return []
+    payload = action.payload
+    qs = listed_registrations(CaresRegistration.objects.filter(pk__in=payload.get('registration_ids', []))).exclude(
+        status__in=REVIEWABLE_STATUSES)
+    if action.action_type.slug == REQUEST_INDIVIDUAL_SLUG:
+        regs = [reg for reg in qs if (reg.aquarist_email or '').strip().lower() == payload.get('recipient_key')]
+        return sorted(regs, key=lambda reg: reg.species.name if reg.species else reg.name)
+    regs = list(qs.filter(affiliate_club_id=payload.get('club_id')))
+    return sorted(regs, key=lambda reg: (reg.aquarist_name.lower(), reg.species.name if reg.species else reg.name))
+
+
 def _yes_no(value):
     return 'Yes' if value else 'No'
 
 
 @transaction.atomic
-def apply_registration_updates(action, allowed_regs, post_data):
+def apply_registration_updates(action, allowed_regs, post_data, only_id=None):
     """
     Save one update-page POST. Loops over the server-side allowed list (unticked
     checkboxes are absent from the POST), never over submitted keys. A row closes
     only when the page rendered it (row_<id>) and "Currently keep" came back unticked,
     so a registration that wasn't on the page is never closed.
+    only_id (a row's Update button) saves just that row, and only if it is allowed.
     Returns a list of per-row results for the confirmation page.
     """
     today = _today()
-    is_liaison = action.action_type.slug == LIAISON_SLUG
+    is_liaison = action.action_type.slug in LIAISON_PAGE_SLUGS
+    if only_id is not None:
+        allowed_regs = [reg for reg in allowed_regs if reg.id == only_id]
     reporter = f"club liaison {action.payload.get('liaison_name') or ''}".strip() if is_liaison else 'aquarist'
 
     results = []

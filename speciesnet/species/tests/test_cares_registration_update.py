@@ -237,7 +237,7 @@ class IndividualUpdatePageTests(CaresUpdateTestCase):
         self.assertNotContains(response, 'Xiphophorus couchianus')
         self.assertContains(response, f'name="bg_{self.reg_b.id}" aria-label="Breeding Group" checked')
         self.assertContains(response, f'name="keep_{self.reg_a.id}" aria-label="Currently keep" checked')
-        self.assertContains(response, 'Confirm and Update My Registrations')
+        self.assertContains(response, 'Confirm and Update All Registrations')
         self.assertContains(response, 'admin@cares.example.com')
         self.action.refresh_from_db()
         self.assertEqual(self.action.status, PendingAction.Status.PENDING)

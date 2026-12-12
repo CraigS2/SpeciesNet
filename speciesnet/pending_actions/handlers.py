@@ -426,6 +426,83 @@ class CaresRegistrationUpdateLiaisonHandler(_CaresUpdateHandler):
         return context
 
 
+# Self-service requests from the Registration Lookup page ("CARES Registration Self-Service Update — Requirements.md")
+
+def _self_request_context(action):
+    """Live list of the request's registrations (Closed and old Declined drop out), and the link only if any can be updated."""
+    from species.services.cares_update_service import is_editable, listed_registrations
+    registrations = list(listed_registrations(CaresRegistration.objects.filter(pk__in=action.payload['registration_ids'])))
+    registrations.sort(key=lambda reg: (reg.aquarist_name.lower(), reg.species.name if reg.species else reg.name))
+    has_editable = any(is_editable(reg) for reg in registrations)
+    minutes = settings.CARES_SELF_REQUEST_THROTTLE_MINUTES
+    context = _cares_update_common_context(action)
+    if not has_editable:
+        context['update_url'] = ''
+    context.update({
+        'registrations': registrations,
+        'has_editable': has_editable,
+        'throttle_text': 'once an hour' if minutes == 60 else f'once every {minutes} minutes',
+    })
+    return context
+
+
+def _self_request_lines(registrations, with_member=False):
+    return '\n'.join(
+        f"{reg.aquarist_name + ': ' if with_member else ''}{reg.species.name if reg.species else reg.name} - "
+        f"{reg.get_status_display()}, Breeding Group {'Yes' if reg.species_has_spawned else 'No'}, "
+        f"Young Available {'Yes' if reg.young_available else 'No'}"
+        for reg in registrations
+    )
+
+
+@register('cares_registration_request_individual')
+class CaresRegistrationRequestIndividualHandler(_CaresUpdateHandler):
+    required_keys = {'recipient_key', 'to_email', 'aquarist_name', 'registration_ids'}
+
+    def build_email_context(self, action, token=None):
+        context = _self_request_context(action)
+        context['registrations'].sort(key=lambda reg: reg.species.name if reg.species else reg.name)
+        context.update({
+            'subject': 'Your CARES registrations',
+            'aquarist_name': action.payload['aquarist_name'],
+            'archive_name': f"CARES self-service request to {action.payload['to_email']}",
+            # No token URL in the archive
+            'archive_text': (
+                f"To: {action.payload['aquarist_name']} <{action.payload['to_email']}>\n\n"
+                + _self_request_lines(context['registrations'])
+            ),
+        })
+        return context
+
+
+@register('cares_registration_request_liaison')
+class CaresRegistrationRequestLiaisonHandler(_CaresUpdateHandler):
+    required_keys = {'recipient_key', 'club_id', 'to_email', 'liaison_name', 'registration_ids'}
+
+    def build_email_context(self, action, token=None):
+        from species.services.cares_update_service import club_for_action
+        club = club_for_action(action)
+        context = _self_request_context(action)
+        members = {}
+        for reg in context['registrations']:
+            key = (reg.aquarist_email or '').strip().lower()
+            members.setdefault(key, {'aquarist_name': reg.aquarist_name, 'registrations': []})['registrations'].append(reg)
+        acronym = club.acronym if club else 'CARES'
+        context.update({
+            'subject': f'{acronym}: club CARES registrations',
+            'club': club,
+            'liaison_name': action.payload.get('liaison_name', ''),
+            'members': sorted(members.values(), key=lambda m: m['aquarist_name'].lower()),
+            'archive_name': f"CARES liaison self-service request to {action.payload['to_email']}",
+            'archive_text': (
+                f"To: {action.payload.get('liaison_name', '')} <{action.payload['to_email']}>\n"
+                f"Club: {club.name if club else action.payload['club_id']}\n\n"
+                + _self_request_lines(context['registrations'], with_member=True)
+            ),
+        })
+        return context
+
+
 @register('cares_registration_closed_by_liaison')
 class CaresRegistrationClosedByLiaisonHandler(ActionHandler):
     """Information-only notice to the aquarist, CC'd to the liaison and ADMIN_EMAIL."""

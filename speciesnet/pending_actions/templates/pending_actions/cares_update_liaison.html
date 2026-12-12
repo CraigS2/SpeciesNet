@@ -4,12 +4,21 @@
 <div class="container-fluid mt-4">
     <div class="card shadow-sm">
         <div class="card-body p-4">
-            <h3 class="mb-2">{% if club %}{{ club.name }}: {% endif %}CARES registrations needing an update</h3>
+            <h3 class="mb-2">{% if club %}{{ club.name }}: {% endif %}{% if on_request %}CARES registrations{% else %}CARES registrations needing an update{% endif %}</h3>
+            {% if on_request %}
+            <p class="mb-1">
+                These are the club's CARES registrations, grouped by member. As CARES Liaison you can update
+                <strong>Breeding Group</strong> and <strong>Young Available</strong> on approved registrations, confirm them unchanged, or untick
+                <strong>Currently keep</strong>. <strong>Update</strong> saves one species; <strong>Confirm and Update Registrations</strong> saves every row shown.
+                Members are emailed when you close a registration for them. Registrations that aren't approved yet are shown for information only.
+            </p>
+            {% else %}
             <p class="mb-1">
                 These members were asked to review their CARES registrations and haven't responded. As CARES Liaison you can update
                 <strong>Breeding Group</strong> and <strong>Young Available</strong>, confirm them unchanged, or untick
-                <strong>Currently keep</strong>. One <strong>Confirm and Update Registrations</strong> saves every row shown. Members are emailed when you close a registration for them.
+                <strong>Currently keep</strong>. One <strong>Confirm and Update Registrations</strong> saves every row shown, and <strong>Update</strong> saves just that species. Members are emailed when you close a registration for them.
             </p>
+            {% endif %}
             <p class="text-muted small mb-1">This link works until {{ action.expires_at|date:"F j, Y" }}. Rows a member updates themselves drop off this page.</p>
             <p class="text-muted small">Closing removes the registration.{% if admin_email %} If one is closed by mistake, contact {{ admin_email }}.{% endif %}</p>
 
@@ -32,13 +41,13 @@
                         <table class="table table-sm align-middle mb-0">
                             {% include 'pending_actions/_cares_update_head.html' %}
                             <tbody>
-                                {% for row in member.rows %}{% include 'pending_actions/_cares_update_row.html' %}{% endfor %}
+                                {% for row in member.rows %}{% if row.read_only %}{% include 'pending_actions/_cares_update_readonly_row.html' %}{% else %}{% include 'pending_actions/_cares_update_row.html' %}{% endif %}{% endfor %}
                             </tbody>
                         </table>
                     </div>
                 </details>
                 {% endfor %}
-                <button type="submit" class="btn btn-success mt-2">Confirm and Update Registrations</button>
+                {% if rows %}<button type="submit" class="btn btn-success mt-2">Confirm and Update Registrations</button>{% endif %}
             </form>
             {% include 'pending_actions/_cares_update_script.html' %}
             <script>

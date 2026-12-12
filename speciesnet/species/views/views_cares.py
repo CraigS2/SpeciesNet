@@ -9,10 +9,10 @@ from .base import *
 from django.conf import settings
 from django.template.loader import render_to_string
 from django.core.files.storage import default_storage
-from species.services.email_services import send_new_registration_notification, send_status_change_email, send_registration_summary_email
+from species.services.email_services import send_new_registration_notification, send_status_change_email
 from species.services.bap_service import reassign_bap_genus_example_species
 from species.services.cares_update_service import stamp_review_on_approval
-from species.services import cares_duplicate_service, species_draft_service
+from species.services import cares_duplicate_service, cares_update_service, species_draft_service
 from .views_feedback import open_species_feedback
 from django.core.files.uploadedfile import UploadedFile
 from species.asn_tools.asn_csv_cares_tools import import_legacy_cares_registrations, import_csv_species_external_ids
@@ -377,22 +377,14 @@ def registrationLookup(request):
             messages.error(request, 'Please enter a valid email address.')
             return render(request, 'species/cares/registrationLookup.html')
         
-        # get all matching registrations - iexact (case-insensitive exact match)
-        #                                - select_related (performance optimization using SQL JOIN avoids N+X queries)
-        registrations = CaresRegistration.objects.filter(aquarist_email__iexact=email).select_related(
-            'species', 'affiliate_club', 'cares_approver').order_by('-date_requested')
-
-        # Never render registration details to whoever typed the email in — send
-        # the summary to that address instead, and show the same confirmation
-        # message either way so the page can't be used to probe which emails
-        # have registrations on file.
-        if registrations.exists():
-            send_registration_summary_email(email, registrations)
-            logger.info('registrationLookup inquiry for %s matched %d registration(s); summary emailed.', email, registrations.count())
-        else:
-            logger.info('registrationLookup inquiry for %s found no registrations; no email sent.', email)
-
-        messages.success(request, f'A summary of your CARES Registrations has been sent to {email}.')
+        # Never render registration details to whoever typed the email in: the
+        # registrations (and, for a club's CARES liaison, the club's registrations)
+        # go to that address, with an update link. The message is the same whether
+        # an email was sent, the request was throttled, or nothing was found, so the
+        # page can't be used to probe which emails are on file.
+        cares_update_service.send_self_requests(email)
+        messages.success(request, 'If CARES registrations are linked to this address, an email will be sent.\n'
+                                  'Only one email may be sent per hour.')
         return render(request, 'species/cares/registrationLookup.html')
 
     logger.info('User visited registrationLookup page.')
