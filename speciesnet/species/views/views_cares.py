@@ -267,7 +267,9 @@ def deleteCaresSpecies(request, pk):
     
     speciesInstances = SpeciesInstance.objects.filter(species=species)
     if speciesInstances.count() > 0:
-        msg = f'{species.name} has {speciesInstances.count()} aquarist entries and cannot be deleted.'
+        ids = ', '.join(str(pk) for pk in speciesInstances.order_by('id').values_list('id', flat=True))
+        msg = (f'{species.name} has {speciesInstances.count()} aquarist entries and cannot be deleted '
+               f'(currently used by speciesInstance{"s" if speciesInstances.count() > 1 else ""} {ids}).')
         messages.info(request, msg)
         logger.warning('User %s attempted to delete species:  %s with speciesInstance dependencies. Deletion blocked.', request.user.username, species.name)
         return HttpResponseRedirect(reverse("species", args=[species.id]))
