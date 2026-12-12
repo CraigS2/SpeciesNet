@@ -40,6 +40,7 @@ urlpatterns = [
     path('aquaristClubMember/<int:pk>/', views.aquaristClubMember, name="aquaristClubMember"), 
     path('aquaristClubAdmin/<str:pk>/', views.aquaristClubAdmin, name="aquaristClubAdmin"),
     path('aquaristClubMembers/<str:pk>/', views.AquaristClubMemberListView.as_view(), name="aquaristClubMembers"), 
+    path('clubAllSpecies/<str:pk>/', views.ClubSpeciesListView.as_view(), name="clubAllSpecies"),
     path('createAquaristClubMember/<str:pk>', views.createAquaristClubMember, name="createAquaristClubMember"),
     path('editAquaristClubMember/<str:pk>/', views.editAquaristClubMember, name="editAquaristClubMember"),
     path('deleteAquaristClubMember/<str:pk>/', views.deleteAquaristClubMember, name="deleteAquaristClubMember"), 
@@ -121,7 +122,7 @@ urlpatterns = [
     ### CARES ASN or Shared ###
     
     path('cares_overview/', views.cares_overview, name="cares_overview"),
-    path('caresLiaisonDashboard/<str:pk>/', views.AquaristClubCaresLiaisonListView.as_view(), name="caresLiaisonDashboard"), 
+    path('clubCaresSpecies/<str:pk>/', views.ClubCaresSpeciesListView.as_view(), name="clubCaresSpecies"),
     path('registerCaresSpeciesInstance/<str:pk>/', views.registerCaresSpeciesInstance, name="registerCaresSpeciesInstance"),
     path('reopenCaresRegistration/<int:pk>/', views.reopenCaresRegistration, name="reopenCaresRegistration"),     # Site 1, owner only
     path('exportCaresRegistrations/', views.exportCaresRegistrations, name="exportCaresRegistrations"),

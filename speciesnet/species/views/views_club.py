@@ -5,7 +5,9 @@ Handles club profiles, member management, and club administration
 ## TODO Review ALL  if request.method == 'POST': statements and confirm/add else to handle validation feedback to user if bad data entered
 
 from .base import *
+from django.db import transaction
 from django.http import Http404
+from urllib.parse import quote
 
 ### View All Clubs
 
@@ -226,10 +228,25 @@ def aquaristClubMember(request, pk):
 
 ### Create Club Member (Join Club)
 
+def _redirect_existing_member(request, club):
+    """Already a member, or a request is pending: back to the club page instead of a second row."""
+    existing = AquaristClubMember.objects.filter(user=request.user, club=club)
+    if not existing.exists():
+        return None
+    if existing.filter(membership_approved=True).exists():
+        messages.info(request, f'You are already a member of {club.name}.')
+    else:
+        messages.info(request, f'Your request to join {club.name} is pending approval.')
+    return HttpResponseRedirect(reverse("aquaristClub", args=[club.id]))
+
+
 @login_required(login_url='login')
 def createAquaristClubMember(request, pk):
-    club = AquaristClub.objects.get(id=pk)
+    club = get_object_or_404(AquaristClub, id=pk)
     user = request.user
+    redirect_response = _redirect_existing_member(request, club)
+    if redirect_response:
+        return redirect_response
     form = AquaristClubMemberJoinForm()
     
     if request.method == 'POST':
@@ -239,14 +256,20 @@ def createAquaristClubMember(request, pk):
         form.instance.club = club
         
         if form.is_valid():
-            member = form.save(commit=False)
-            if not member.club.require_member_approval:
-                print("Auto-accepting Club Membership")
-                member.membership_approved = True
-            else:
-                print("New Club Membership request - needs admin approval")
-            member.bap_participant = True
-            member.save()
+            with transaction.atomic():
+                # Lock the user's row so a double-clicked submit waits here, then sees the first join
+                User.objects.select_for_update().filter(pk=user.pk).first()
+                redirect_response = _redirect_existing_member(request, club)
+                if redirect_response:
+                    return redirect_response
+                member = form.save(commit=False)
+                if not member.club.require_member_approval:
+                    print("Auto-accepting Club Membership")
+                    member.membership_approved = True
+                else:
+                    print("New Club Membership request - needs admin approval")
+                member.bap_participant = True
+                member.save()
             logger.info('User %s joined club:  %s (%s)', request.user.username, club.name, str(club.id))
             return HttpResponseRedirect(reverse("aquaristClub", args=[club.id]))
     
@@ -299,30 +322,39 @@ def deleteAquaristClubMember(request, pk):
     return render(request, 'species/deleteAquaristClubMember.html', context)
 
 
-### Cares Liaison Dashboard
+### Club Species (All Club Species, Club CARES Species)
 
-class AquaristClubCaresLiaisonListView(LoginRequiredMixin, ListView):
+class ClubSpeciesListView(LoginRequiredMixin, ListView):
+    """Species kept by approved club members. Members show as usernames, or first-last names with ?names=full."""
     model = SpeciesInstance
-    template_name = "species/caresLiaisonDashboard.html"
-    context_object_name = "member_cares_species_list"
+    template_name = "species/clubSpecies.html"
+    context_object_name = "member_species_list"
     paginate_by = 100
+    cares_only = False
+    page_title = 'All Club Species'
 
     def setup(self, request, *args, **kwargs):
         super().setup(request, *args, **kwargs)
         self.club = get_object_or_404(AquaristClub, pk=self.kwargs['pk'])
-        print("AquaristClubCaresLiaisonListView setup called")
 
     def get_club(self):
         return self.club
 
-    def get_queryset(self):
-        # Base queryset
+    def show_full_names(self):
+        return self.request.GET.get('names') == 'full'
+
+    def get_base_queryset(self):
         queryset = SpeciesInstance.objects.filter(
-            species__render_cares=True,
             currently_keep=True,
             user__user_club_members__club=self.get_club(),
             user__user_club_members__membership_approved=True 
-        ).select_related('user', 'species').distinct()
+        )
+        if self.cares_only:
+            queryset = queryset.filter(species__render_cares=True)
+        return queryset.select_related('user', 'species').distinct()
+
+    def get_queryset(self):
+        queryset = self.get_base_queryset()
         
         # Apply filters from GET parameters
         selected_member = self.request.GET.get('member')
@@ -334,8 +366,7 @@ class AquaristClubCaresLiaisonListView(LoginRequiredMixin, ListView):
         if selected_species:
             queryset = queryset.filter(species_id=selected_species)
         
-        print("AquaristClubCaresLiaisonListView get_queryset called")
-        return queryset
+        return queryset.order_by('name', 'user__username', 'id')    # aquarist species name, as shown
 
     def get_userCanEdit(self):
         club = self.get_club()
@@ -349,22 +380,25 @@ class AquaristClubCaresLiaisonListView(LoginRequiredMixin, ListView):
         context['club'] = self.get_club()
         context['userCanEdit'] = self.get_userCanEdit()
         context['userCanAddSpecies'] = user_can_publish_species(self.request.user) or user_can_draft_species(self.request.user)
+        context['cares_only'] = self.cares_only
+        context['page_title'] = self.page_title
+        context['show_full_names'] = self.show_full_names()
         
         # Get base queryset (without pagination and without current filters applied)
-        base_queryset = SpeciesInstance.objects.filter(
-            species__render_cares=True,
-            currently_keep=True,
-            user__user_club_members__club=self.get_club(),
-            user__user_club_members__membership_approved=True 
-        ).select_related('user', 'species').distinct()
+        base_queryset = self.get_base_queryset()
         
         club_members = base_queryset.values_list(
-            'user__id', 'user__first_name', 'user__last_name'
-        ).distinct().order_by('user__last_name', 'user__first_name')
-        context['club_members'] = [
-            (user_id, f"{first_name} {last_name}") 
-            for user_id, first_name, last_name in club_members
-        ]
+            'user__id', 'user__username', 'user__first_name', 'user__last_name'
+        ).distinct()
+        if self.show_full_names():
+            context['club_members'] = sorted(
+                ((user_id, f"{first_name} {last_name}".strip() or User(username=username).get_display_name())
+                 for user_id, username, first_name, last_name in club_members),
+                key=lambda member: member[1].lower())
+        else:
+            context['club_members'] = sorted(
+                ((user_id, User(username=username).get_display_name()) for user_id, username, first_name, last_name in club_members),
+                key=lambda member: member[1].lower())
         
         species_list = base_queryset.values_list(
             'species__id', 'species__name'
@@ -374,6 +408,20 @@ class AquaristClubCaresLiaisonListView(LoginRequiredMixin, ListView):
         context['selected_member'] = self.request.GET.get('member', '')
         context['selected_species_kept'] = self.request.GET.get('species_kept', '')
 
+        # filters and name display carried on the pagination links
+        query = {key: value for key, value in (('member', context['selected_member']),
+                                                ('species_kept', context['selected_species_kept']),
+                                                ('names', 'full' if self.show_full_names() else '')) if value}
+        context['page_query'] = ''.join(f'&{key}={quote(str(value))}' for key, value in query.items())
+
+        if self.cares_only:
+            self.add_registration_status(context)
+        
+        logger.info('User %s viewed %s for club: %s', 
+                   self.request.user.username, self.page_title, self.get_club().name)
+        return context
+
+    def add_registration_status(self, context):
         # slick tweaking of the existing context appends objects in memory 'enriching' them for rendering related data
         # latest registration per (species, keeper email) for the whole page in one query
         page_species_instances = list(context.get(self.context_object_name) or context.get('object_list') or [])
@@ -390,10 +438,11 @@ class AquaristClubCaresLiaisonListView(LoginRequiredMixin, ListView):
             species_instance.cares_registration_status = (
                 registration.get_status_display() if registration else None
             )
-        
-        logger.info('User %s viewed AquaristClubCaresLiaisonListView for club: %s', 
-                   self.request.user.username, self.get_club().name)
-        return context
+
+
+class ClubCaresSpeciesListView(ClubSpeciesListView):
+    cares_only = True
+    page_title = 'Club CARES Species'
 
 
 # @login_required(login_url='login')

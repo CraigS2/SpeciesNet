@@ -5,7 +5,7 @@
     <h3>{{aquaristClub.name}}</h3>
         <div>
 
-            {% if club.require_member_approval %}
+            {% if aquaristClub.require_member_approval %}
                 <p>Submit a request to join {{aquaristClub.name}}.</p>
                 <p>A club admin will need to approve your {{aquaristClub.acronym}} membership.</p>            
             {% else %} 
@@ -17,7 +17,8 @@
             <p><b>Username:</b> {{request.user.username}}</p>
 
             <table>
-                <form method="POST" enctype="multipart/form-data" action="">
+                {# disabling the button after the first click prevents a double-clicked join #}
+                <form method="POST" enctype="multipart/form-data" action="" onsubmit="this.querySelector('[type=Submit]').disabled = true;">
                     {% csrf_token %}
                     {{form.as_table}}
                     <td style="text-align: left; padding-top: 1em;"><input type="Submit" value="Submit"></td>

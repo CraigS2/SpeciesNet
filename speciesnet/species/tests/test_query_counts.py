@@ -111,7 +111,7 @@ class BapLeaderboardQueryTests(QueryCountTestCase):
 
 
 class ClubPagesQueryTests(QueryCountTestCase):
-    """Club members, club admin, CARES liaison dashboard and the BAP genus / species pages."""
+    """Club members, club admin, club species pages and the BAP genus / species pages."""
 
     def setUp(self):
         self.admin = User.objects.create_user(username='admin', email='admin@x.com', password='pw', is_staff=True)
@@ -143,11 +143,15 @@ class ClubPagesQueryTests(QueryCountTestCase):
         self.add_members()
         self.assertFlat(reverse('aquaristClubAdmin', args=[self.club.id]), lambda: self.add_members(10))
 
-    def test_cares_liaison_dashboard_query_count_is_flat(self):
+    def test_club_cares_species_query_count_is_flat(self):
         self.add_members()
-        self.assertFlat(reverse('caresLiaisonDashboard', args=[self.club.id]), lambda: self.add_members(10))
+        self.assertFlat(reverse('clubCaresSpecies', args=[self.club.id]), lambda: self.add_members(10))
 
-    def test_cares_liaison_dashboard_shows_latest_registration_status(self):
+    def test_club_all_species_query_count_is_flat(self):
+        self.add_members()
+        self.assertFlat(reverse('clubAllSpecies', args=[self.club.id]), lambda: self.add_members(10))
+
+    def test_club_cares_species_shows_latest_registration_status(self):
         self.add_members(2)
         first, second = SpeciesInstance.objects.order_by('id')
         older = CaresRegistration.objects.get(species=first.species)
@@ -160,8 +164,8 @@ class ClubPagesQueryTests(QueryCountTestCase):
         CaresRegistration.objects.create(name='other', aquarist_name='B', aquarist_email='other@x.com',
                                          species=second.species, species_source='s')
 
-        response = self.client.get(reverse('caresLiaisonDashboard', args=[self.club.id]))
-        statuses = {si.id: si.cares_registration_status for si in response.context['member_cares_species_list']}
+        response = self.client.get(reverse('clubCaresSpecies', args=[self.club.id]))
+        statuses = {si.id: si.cares_registration_status for si in response.context['member_species_list']}
         self.assertEqual(statuses[first.id], newer.get_status_display())
         self.assertIsNone(statuses[second.id])
 

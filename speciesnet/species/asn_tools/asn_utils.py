@@ -172,18 +172,11 @@ def user_can_edit_club (cur_user: User, club: AquaristClub):
             userCanEdit = True
         else:
             print ('user_can_edit_club: seeing if member exists')
-            try:
-                member = AquaristClubMember.objects.get(user=cur_user, club=club) 
-                if (member.is_club_admin or member.is_cares_admin):
-                    userCanEdit = True
-                    print ('Club Member is club admin: ' + cur_user.username)
-            except ObjectDoesNotExist:
-                pass # user is not a member 
-                print ('Club Member not found: ' + cur_user.username + ' can join')
-            except MultipleObjectsReturned:
-                error_msg = "Club Members: duplicate members found!"
-                print ('Error multiple objects found AquaristClubMember: ' + cur_user.username)
-                logger.error('Club edit check: multiple entries found for %s', cur_user.username)
+            # filter, not get: a duplicate membership row must not take admin rights away
+            if AquaristClubMember.objects.filter(user=cur_user, club=club).filter(
+                    Q(is_club_admin=True) | Q(is_cares_admin=True)).exists():
+                userCanEdit = True
+                print ('Club Member is club admin: ' + cur_user.username)
     return userCanEdit
 
 
@@ -212,34 +205,29 @@ def user_can_edit_cares_reg (cur_user: User, caresReg: CaresRegistration):
         ).exists()
     return False
 
+def _log_duplicate_club_members(cur_user, club):
+    if AquaristClubMember.objects.filter(user=cur_user, club=club).count() > 1:
+        logger.error('Club member check: multiple entries found for %s in club %s', cur_user.username, club.id)
+
 def user_is_club_member (cur_user: User, club: AquaristClub):
+    # filter, not get: a duplicate membership row must not turn a member into a non-member
+    # (that brought the Join button back and created more duplicates)
     user_is_member = False
     if cur_user.is_authenticated:    
-        try:
-            member = AquaristClubMember.objects.get(user=cur_user, club=club, membership_approved=True) 
-            user_is_member = True
+        user_is_member = AquaristClubMember.objects.filter(user=cur_user, club=club, membership_approved=True).exists()
+        if user_is_member:
             print ('Club Member found: ' + cur_user.username)
-        except ObjectDoesNotExist:
-            pass # user is not a member 
-        except MultipleObjectsReturned:
-            error_msg = "Club Members: duplicate members found!"
-            print ('Error multiple objects found AquaristClubMember: ' + cur_user.username)
-            logger.error('Club member check: multiple entries found for %s', cur_user.username)
+            _log_duplicate_club_members(cur_user, club)
     return user_is_member
 
 def user_is_pending_club_member (cur_user: User, club: AquaristClub):
+    # pending only when no approved row exists, so a member never also shows as pending
     user_is_pending = False
     if cur_user.is_authenticated:    
-        try:
-            member = AquaristClubMember.objects.get(user=cur_user, club=club, membership_approved=False) 
-            user_is_pending = True
-            print ('Club Member found: ' + cur_user.username)
-        except ObjectDoesNotExist:
-            pass # user is not a pending member 
-        except MultipleObjectsReturned:
-            error_msg = "Club Members: duplicate members found!"
-            print ('Error multiple objects found AquaristClubMember: ' + cur_user.username)
-            logger.error('Club member check: multiple entries found for %s', cur_user.username)
+        members = AquaristClubMember.objects.filter(user=cur_user, club=club)
+        user_is_pending = members.filter(membership_approved=False).exists() and not members.filter(membership_approved=True).exists()
+        if user_is_pending:
+            print ('Pending Club Member found: ' + cur_user.username)
     return user_is_pending
 
 

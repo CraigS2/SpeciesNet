@@ -647,6 +647,36 @@ class AquaristClubMemberCreateViewTests(TestCase):
         expected_name = f'{self.auto_club.acronym}: {self.user1.username}'
         self.assertEqual(membership.name, expected_name)
 
+    def test_join_twice_creates_one_membership(self):
+        """A second submit (double click, Back, reload, two tabs) never creates a duplicate"""
+        self.client.login(email='user1@test.com', password='testpass123')
+        url = reverse('createAquaristClubMember', args=[self.auto_club.id])
+        self.client.post(url, {})
+        response = self.client.post(url, {}, follow=True)
+        self.assertEqual(AquaristClubMember.objects.filter(user=self.user1, club=self.auto_club).count(), 1)
+        self.assertContains(response, 'You are already a member of Auto Approval Club.')
+
+    def test_join_form_redirects_existing_or_pending_member(self):
+        self.client.login(email='user2@test.com', password='testpass123')
+        url = reverse('createAquaristClubMember', args=[self.approval_club.id])
+        self.client.post(url, {})
+        response = self.client.get(url)
+        self.assertRedirects(response, reverse('aquaristClub', args=[self.approval_club.id]), fetch_redirect_response=False)
+        self.assertEqual(AquaristClubMember.objects.filter(user=self.user2, club=self.approval_club).count(), 1)
+
+    def test_duplicate_rows_still_count_as_member(self):
+        """Existing duplicates must not bring the Join button back or take admin rights away"""
+        for is_admin in (False, True):
+            AquaristClubMember.objects.create(name='dup', user=self.user1, club=self.auto_club,
+                                              membership_approved=True, is_club_admin=is_admin)
+        from species.asn_tools.asn_utils import user_can_edit_club, user_is_club_member, user_is_pending_club_member
+        self.assertTrue(user_is_club_member(self.user1, self.auto_club))
+        self.assertFalse(user_is_pending_club_member(self.user1, self.auto_club))
+        self.assertTrue(user_can_edit_club(self.user1, self.auto_club))
+        self.client.login(email='user1@test.com', password='testpass123')
+        response = self.client.get(reverse('aquaristClub', args=[self.auto_club.id]))
+        self.assertNotContains(response, reverse('createAquaristClubMember', args=[self.auto_club.id]))
+
 
 class AquaristClubMemberEditViewTests(TestCase):
     """Test suite for editAquaristClubMember view"""

@@ -1,8 +1,12 @@
 {% extends 'main.html' %}
-
+{% comment %}
+All Club Species and Club CARES Species (cares_only adds the CARES Registered? column).
+context = club, member_species_list, page_title, cares_only, show_full_names, club_members, species_kept_list,
+          selected_member, selected_species_kept, page_query, userCanAddSpecies
+{% endcomment %}
 {% block content %}
 <div class="container">
-    <h1 class="my-4">{{club.acronym}} CARES Liaison Dashboard</h1>
+    <h1 class="my-4">{{club.acronym}} {{ page_title }}</h1>
     
     <!-- Filter Form -->
     <div class="card mb-4">
@@ -30,27 +34,32 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <!--div class="col-md-2 d-flex align-items-end"><button type="submit" class="btn btn-primary w-100">Apply Filters</button></div-->
+                    <div class="col-md-2 d-flex align-items-end">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" name="names" value="full" id="names" {% if show_full_names %}checked{% endif %}>
+                            <label class="form-check-label" for="names">Show full names</label>
+                        </div>
+                    </div>
                 </div>
                 <!-- Hidden fields to preserve pagination when only clearing specific filters -->
                 <input type="hidden" id="preservedPage" name="page" value="{{ request.GET.page|default:'' }}">
             </form>
             {% if selected_member or selected_species_kept %}
                 <div class="mt-2">
-                    <a href="{% url request.resolver_match.url_name pk=club.id %}" class="btn btn-secondary btn-sm">Clear Filters</a>
+                    <a href="{% url request.resolver_match.url_name pk=club.id %}{% if show_full_names %}?names=full{% endif %}" class="btn btn-secondary btn-sm">Clear Filters</a>
                 </div>
             {% endif %}
         </div>
     </div>
     
-    <!-- member_cares_species_list -->
+    <!-- member_species_list -->
     <div class="card mb-4">
         <div class="card-header d-flex justify-content-between align-items-center">
-            <h4>CARES Species Kept:</h4>
+            <h4>{% if cares_only %}CARES {% endif %}Species Kept:</h4>
             <span>Total: {{ page_obj.paginator.count }} species kept</span>
         </div>
         <div class="card-body">
-            {% if member_cares_species_list %}
+            {% if member_species_list %}
                 <div class="table-responsive">
                     <table class="table table-striped table-hover">
                         <thead>
@@ -60,14 +69,14 @@
                                 <th style='text-align:left'>Risk Classification</th>
                                 <th style='text-align:center'>Breeding Colony?</th>
                                 <th style='text-align:center'>Young Available?</th>
-                                <th style='text-align:center'>CARES Registered?</th>
+                                {% if cares_only %}<th style='text-align:center'>CARES Registered?</th>{% endif %}
                             </tr>
                         </thead>
                         <tbody>
-                            {% for species_instance in member_cares_species_list %}
+                            {% for species_instance in member_species_list %}
                                 <tr>
-                                    <td style='text-align:left'>{{ species_instance.user.first_name }} {{ species_instance.user.last_name }}</td>
-                                    <td><a href="{% url 'speciesInstance' species_instance.id %}">{{species_instance.species.name}}</a></td>
+                                    <td style='text-align:left'><a href="{% url 'aquarist' species_instance.user.id %}">{% if show_full_names and species_instance.user.first_name or show_full_names and species_instance.user.last_name %}{{ species_instance.user.first_name }} {{ species_instance.user.last_name }}{% else %}{{ species_instance.user.get_display_name }}{% endif %}</a></td>
+                                    <td><a href="{% url 'speciesInstance' species_instance.id %}">{{ species_instance.name }}</a></td>
                                     <td style='text-align:left'>
                                         {{ species_instance.species.get_cares_classification_display }}
                                     </td>
@@ -85,13 +94,15 @@
                                             No
                                         {% endif  %}                                        
                                     </td>
+                                    {% if cares_only %}
                                     <td style='text-align:center'>
                                         {% if species_instance.cares_registration_status %}
                                             {{ species_instance.cares_registration_status }}
                                         {% else %}
                                             Not Registered
                                         {% endif %}
-                                    </td>                                                                                                        
+                                    </td>
+                                    {% endif %}                                                                                                        
                                 </tr>
                             {% endfor %}
                         </tbody>
@@ -104,12 +115,12 @@
                     <ul class="pagination justify-content-center">
                         {% if page_obj.has_previous %}
                             <li class="page-item">
-                                <a class="page-link" href="?page=1{% if selected_member %}&member={{ selected_member }}{% endif %}{% if selected_species_kept %}&species_kept={{ selected_species_kept }}{% endif %}" aria-label="First">
+                                <a class="page-link" href="?page=1{{ page_query }}" aria-label="First">
                                     <span aria-hidden="true">&laquo;&laquo;</span>
                                 </a>
                             </li>
                             <li class="page-item">
-                                <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if selected_member %}&member={{ selected_member }}{% endif %}{% if selected_species_kept %}&species_kept={{ selected_species_kept }}{% endif %}" aria-label="Previous">
+                                <a class="page-link" href="?page={{ page_obj.previous_page_number }}{{ page_query }}" aria-label="Previous">
                                     <span aria-hidden="true">&laquo;</span>
                                 </a>
                             </li>
@@ -121,19 +132,19 @@
                                 <li class="page-item active"><span class="page-link">{{ i }}</span></li>
                             {% elif i > page_obj.number|add:'-3' and i < page_obj.number|add:'3' %}
                                 <li class="page-item">
-                                    <a class="page-link" href="?page={{ i }}{% if selected_member %}&member={{ selected_member }}{% endif %}{% if selected_species_kept %}&species_kept={{ selected_species_kept }}{% endif %}">{{ i }}</a>
+                                    <a class="page-link" href="?page={{ i }}{{ page_query }}">{{ i }}</a>
                                 </li>
                             {% endif %}
                         {% endfor %}
                         
                         {% if page_obj.has_next %}
                             <li class="page-item">
-                                <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if selected_member %}&member={{ selected_member }}{% endif %}{% if selected_species_kept %}&species_kept={{ selected_species_kept }}{% endif %}" aria-label="Next">
+                                <a class="page-link" href="?page={{ page_obj.next_page_number }}{{ page_query }}" aria-label="Next">
                                     <span aria-hidden="true">&raquo;</span>
                                 </a>
                             </li>
                             <li class="page-item">
-                                <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if selected_member %}&member={{ selected_member }}{% endif %}{% if selected_species_kept %}&species_kept={{ selected_species_kept }}{% endif %}" aria-label="Last">
+                                <a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{{ page_query }}" aria-label="Last">
                                     <span aria-hidden="true">&raquo;&raquo;</span>
                                 </a>
                             </li>
@@ -144,7 +155,13 @@
             {% else %}
                 <div>
                     <h3  style="text-align:center;">None Found</h3>
-                    {% if userCanAddSpecies %}<p style="text-align:center;"><a href="{% url 'createCaresSpecies'%}">Add CARES Species</a></p>{% endif %}
+                    {% if userCanAddSpecies %}
+                        {% if cares_only %}
+                            <p style="text-align:center;"><a href="{% url 'createCaresSpecies'%}">Add CARES Species</a></p>
+                        {% else %}
+                            <p style="text-align:center;"><a href="{% url 'createSpecies'%}">Add Species</a></p>
+                        {% endif %}
+                    {% endif %}
                 </div>
             {% endif %}
         </div>
@@ -165,6 +182,11 @@
     
     document.getElementById('species_kept').addEventListener('change', function() {
         resetPageAndSubmit();
+    });
+
+    // Usernames / first-last names: keep the filters, and the member filter stays on the same person
+    document.getElementById('names').addEventListener('change', function() {
+        document.getElementById('filter-form').submit();
     });
 </script>    
 

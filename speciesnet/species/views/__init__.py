@@ -59,7 +59,7 @@ from .views_club import (
     aquaristClubs, aquaristClub, createAquaristClub, editAquaristClub,
     deleteAquaristClub, aquaristClubAdmin, AquaristClubMemberListView,
     aquaristClubMember, createAquaristClubMember, editAquaristClubMember,
-    deleteAquaristClubMember, AquaristClubCaresLiaisonListView,
+    deleteAquaristClubMember, ClubSpeciesListView, ClubCaresSpeciesListView,
     exportAquaristClubs, exportAquaristClubMembers, importProxyMembers,
     generateClubApiKey, revokeClubApiKey, clubApiDocs
 )
@@ -165,7 +165,7 @@ __all__ = [
     'aquaristClubs', 'aquaristClub', 'createAquaristClub', 'editAquaristClub',
     'deleteAquaristClub', 'aquaristClubAdmin', 'AquaristClubMemberListView',
     'aquaristClubMember', 'createAquaristClubMember', 'editAquaristClubMember',
-    'deleteAquaristClubMember', AquaristClubCaresLiaisonListView,
+    'deleteAquaristClubMember', 'ClubSpeciesListView', 'ClubCaresSpeciesListView',
     'importProxyMembers', 'generateClubApiKey', 'revokeClubApiKey', 'clubApiDocs',
 
     # Cares

@@ -37,6 +37,10 @@
                     {% if enableClubFeatures  %}
                         {% if userIsMember or userCanEdit %}
                             <p><a class="btn btn-secondary" href="{% url 'aquaristClubMembers' aquaristClub.id %}" role="button">Club Members</a></p>
+                            {% if aquaristClub.is_cares_club %}
+                                <p><a class="btn btn-secondary" href="{% url 'clubCaresSpecies' aquaristClub.id %}" role="button">Club CARES Species</a></p>
+                            {% endif %}
+                            <p><a class="btn btn-secondary" href="{% url 'clubAllSpecies' aquaristClub.id %}" role="button">All Club Species</a></p>
                         {% endif %}
 
                         {% if not userIsMember and not userIsPending %}
@@ -71,15 +75,9 @@
                             </div>
                         {% endif %}
 
-                        <div class="css_class='mb-3 section-bordered">
-                            <h4>Club Administration</h4>
-                            {% if userCanEdit %}
-                                <p><a class="btn btn-secondary" href="{% url 'editAquaristClub' aquaristClub.id  %}" role="button">&nbsp;&nbsp;&nbsp;Edit Club&nbsp;&nbsp;&nbsp;</a></p>
-                                {% if enableClubFeatures and aquaristClub.is_cares_club %}
-                                    <p><a class="btn btn-secondary" href="{% url 'caresLiaisonDashboard' aquaristClub.id  %}" role="button">&nbsp;&nbsp;CARES Liasion Dashboard&nbsp;&nbsp;</a></p>
-                                {% endif %}                 
-                            {% endif %}
-                        </div>
+                        {% if userCanEdit %}
+                            <p><a class="btn btn-secondary" href="{% url 'editAquaristClub' aquaristClub.id  %}" role="button">&nbsp;&nbsp;&nbsp;Edit Club&nbsp;&nbsp;&nbsp;</a></p>
+                        {% endif %}
                     {% endif %}
                 </div>
             </div>
