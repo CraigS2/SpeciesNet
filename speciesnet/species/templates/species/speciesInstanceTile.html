@@ -1,12 +1,13 @@
 {% load static %}
 {% comment %}
 Species Instance tile (Fishroom "Currently Keeping" and the Aquarists page "Recent Updates").
-context = {speciesInstance, show_aquarist}
+context = {speciesInstance, show_aquarist, tile_cols}
   show_aquarist adds "updated ... ago by <aquarist>". The whole card opens the species
   instance through an empty stretched link; the aquarist link sits above it.
+  tile_cols overrides the Bootstrap column classes, for tiles in a narrower pane than the page.
 Styles: species/speciesInstanceTileStyles.html
 {% endcomment %}
-<div class="col-lg-3 col-md-4 col-sm-6">
+<div class="{{ tile_cols|default:'col-lg-3 col-md-4 col-sm-6' }}">
     <div class="card h-100 shadow-sm species-card species-tile position-relative">
         <!-- Image Section -->
         <div class="card-img-top-wrapper position-relative" style="height: 180px; overflow: hidden; background-color: #f8f9fa; border-radius: var(--bs-border-radius) var(--bs-border-radius) 0 0;">
