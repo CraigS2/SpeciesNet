@@ -14,14 +14,25 @@
                     <h2>How to Register your CARES Species</h2>
                     <large>
                         <p>To register your fish, select your CARES Species from the Priority List and click the 'Register Species' button.</p>
-                        <p>1. Navigate to <b>CARES Species</b> (top menu) and use search options to find your species. </p>
-                        <p>2. Click on the <b>Species Name</b> to load the species page.</p>
-                        <p>3. Scroll to the bottom of the page and click the <b><i>Register This Species</i></b> button.</p>
-                    
-                        <p><a class="btn btn-secondary" href="{% url 'caresSpeciesSearch' %}" role="button">&nbsp;Go to CARES Species Search now&nbsp;</a></p>
-                        <small>&nbsp;</small>
+                        <div class="ms-4">
+                            <p class="mb-1">1. Navigate to <b>Species Search</b> (top menu) and use the search options to find your species.</p>
+                            <p>&nbsp;&nbsp;&nbsp;&nbsp;<small><i>Enter all or part of your species name. For example, entering 'Betta' brings up a list of all Betta species.</i></small></p>
+                            <p>2. Click on the matching <b>Species Name</b> to load the species page.</p>
+                            <p>3. Scroll to the bottom of the page and click the <b><i>Register This Species</i></b> button.</p>
+                            <p><a class="btn btn-secondary" href="{% url 'caresSpeciesSearch' %}" role="button">&nbsp;Go to CARES Species Search now&nbsp;</a></p>
+                            </div>
                     </large>
-                    <p style="text-align:left;"><a href="{% url 'caresSpeciesSearch'%}"><img src={% static 'images\cares_logo_200x200_transparent_bg.png' %}></a></p>
+                    <small>&nbsp;</small>
+                    <!--p style="text-align:left;"><a href="{% url 'caresSpeciesSearch'%}"><img src={% static 'images\cares_logo_200x200_transparent_bg.png' %}></a></p-->
+                    <h4>CARES Registration Tutorial</h4>
+                    <p>The following 3 minute YouTube tutorial outlines the full registration process.</p>
+                    <div class="ratio ratio-16x9 mb-3" style="max-width: 900px;">
+                        <iframe src="https://www.youtube-nocookie.com/embed/Q2mqnmufO1k"
+                                title="CARES Registration Tutorial"
+                                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                referrerpolicy="strict-origin-when-cross-origin"
+                                allowfullscreen></iframe>
+                    </div>
                 </div>
             </div>
         </div>
