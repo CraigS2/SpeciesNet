@@ -101,7 +101,7 @@
         {% if recent_speciesInstances %}
             <div class="row g-4">
                 {% for speciesInstance in recent_speciesInstances %}
-                    {% include 'species/speciesInstanceTile.html' with show_aquarist=True tile_cols='col-xl-4 col-sm-6' %}
+                    {% include 'species/speciesInstanceTile.html' with show_aquarist=True tile_cols='col-lg-4 col-md-6' %}
                 {% endfor %}
             </div>
         {% else %}
