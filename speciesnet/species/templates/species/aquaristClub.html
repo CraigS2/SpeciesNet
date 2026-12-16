@@ -2,7 +2,7 @@
 {% load static %}
 <!-- context = club, aquaristClubMembers, userIsAdmin, userCanEdit, userIsMember,userIsPending, enableClubFeatures -->
 {% block content %}
-<div class="container mt-4"></div>
+<div class="container-fluid mt-4">
     <div class="row">
         <div class="col-lg-8 mx-auto">
             <div class="card shadow-sm">
@@ -37,6 +37,10 @@
                     {% if enableClubFeatures  %}
                         {% if userIsMember or userCanEdit %}
                             <p><a class="btn btn-secondary" href="{% url 'aquaristClubMembers' aquaristClub.id %}" role="button">Club Members</a></p>
+                            {% if aquaristClub.is_cares_club %}
+                                <p><a class="btn btn-secondary" href="{% url 'clubCaresSpecies' aquaristClub.id %}" role="button">Club CARES Species</a></p>
+                            {% endif %}
+                            <p><a class="btn btn-secondary" href="{% url 'clubAllSpecies' aquaristClub.id %}" role="button">All Club Species</a></p>
                         {% endif %}
 
                         {% if not userIsMember and not userIsPending %}
@@ -60,7 +64,9 @@
                                     <hr>
                                     <h5>BAP Administration</h5>
                                     <p><a class="btn btn-secondary" href="{% url 'bapSpecies' aquaristClub.id  %}" role="button">&nbsp;&nbsp;BAP Species Exceptions&nbsp;&nbsp;</a></p>
-                                    <p><a class="btn btn-secondary" href="{% url 'exportClubBapGenus' aquaristClub.id  %}" role="button">&nbsp;Export BAP Genus Points&nbsp;</a></p>
+                                    {% if request.user.is_staff %}
+                                        <p><a class="btn btn-secondary" href="{% url 'exportClubBapGenus' aquaristClub.id  %}" role="button">&nbsp;Export BAP Genus Points&nbsp;</a></p>
+                                    {% endif %}
                                     <p><a class="btn btn-secondary" href="{% url 'uploadBapImport' aquaristClub.id  %}" role="button">&nbsp;Import BAP Submissions from Auction CSV&nbsp;</a></p>
                                     {% if aquaristClub.has_auction_fish_api_key %}
                                         <p><a class="btn btn-secondary" href="{% url 'pullBapImportFromAuction' aquaristClub.id  %}" role="button">&nbsp;Pull BAP Submissions from auction.fish&nbsp;</a></p>
@@ -69,15 +75,9 @@
                             </div>
                         {% endif %}
 
-                        <div class="css_class='mb-3 section-bordered">
-                            <h4>Club Administration</h4>
-                            {% if userCanEdit %}
-                                <p><a class="btn btn-secondary" href="{% url 'editAquaristClub' aquaristClub.id  %}" role="button">&nbsp;&nbsp;&nbsp;Edit Club&nbsp;&nbsp;&nbsp;</a></p>
-                                {% if enableClubFeatures and aquaristClub.is_cares_club %}
-                                    <p><a class="btn btn-secondary" href="{% url 'caresLiaisonDashboard' aquaristClub.id  %}" role="button">&nbsp;&nbsp;CARES Liasion Dashboard&nbsp;&nbsp;</a></p>
-                                {% endif %}                 
-                            {% endif %}
-                        </div>
+                        {% if userCanEdit %}
+                            <p><a class="btn btn-secondary" href="{% url 'editAquaristClub' aquaristClub.id  %}" role="button">&nbsp;&nbsp;&nbsp;Edit Club&nbsp;&nbsp;&nbsp;</a></p>
+                        {% endif %}
                     {% endif %}
                 </div>
             </div>

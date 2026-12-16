@@ -1,0 +1,45 @@
+<!-- Aquarist Species update request email — not a page, do not extend main.html -->
+<html>
+<body style="font-family: Arial, sans-serif; color: #212529; max-width: 600px; margin: 0 auto;">
+    <h3 style="margin-bottom: 1rem;">Please confirm your aquarist species are up to date</h3>
+    <p>Hello {{ aquarist_name }},</p>
+    <p>
+        To keep Aquarist Species listings current, please confirm the species below are still in your fish room.
+        It only takes a minute, and you don't need to log in.
+    </p>
+    {% if message %}
+    <div style="border-left: 4px solid #198754; padding: 0.5rem 1rem; margin: 1rem 0; background: #f8f9fa;">
+        <strong>Message from AquaristSpecies.net:</strong><br>{{ message|linebreaksbr }}
+    </div>
+    {% endif %}
+    <table style="border-collapse: collapse; margin: 1rem 0; width: 100%;">
+        <tr style="background: #f1f3f5;">
+            <th style="text-align: left; padding: 6px;"></th>
+            <th style="text-align: left; padding: 6px;">Species</th>
+            <th style="text-align: left; padding: 6px;">Young Available</th>
+        </tr>
+        {% for row in rows %}
+        <tr style="border-top: 1px solid #dee2e6;">
+            <td style="padding: 6px; width: 72px;">{% if row.image_url %}<img src="{{ row.image_url }}" alt="" width="64" height="48" style="object-fit: cover; border-radius: 3px;">{% endif %}</td>
+            <td style="padding: 6px;"><em>{{ row.instance.name }}</em></td>
+            <td style="padding: 6px;">{{ row.instance.young_available|yesno:"Yes,No" }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    <p>On the review page you can update Spawned, Reared fry and Young available, or untick any species you no longer keep. Everything you leave unchanged is recorded as still current.</p>
+    {% if update_url %}
+    <p style="margin: 2rem 0;">
+        <a href="{{ update_url }}" style="background-color: #198754; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px;">
+            Review my species
+        </a>
+    </p>
+    <p style="color: #6c757d; font-size: 0.9em;">
+        If the button above doesn't work, copy and paste this link:<br>{{ update_url }}
+    </p>
+    {% endif %}
+    <p style="color: #6c757d; font-size: 0.9em;">
+        This link works until {{ expires_at|date:"F j, Y" }}. Do not forward this link: anyone with it can update these species.
+    </p>
+    <p style="color: #6c757d; font-size: 0.9em;">This message was sent from AquaristSpecies.net.</p>
+</body>
+</html>

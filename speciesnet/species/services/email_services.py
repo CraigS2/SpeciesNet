@@ -14,11 +14,12 @@ def _get_action_type(slug):
 
 
 
-def send_new_registration_notification(registration):
+def send_new_registration_notification(registration, updated=False):
     """
     Queue Site 2 new registration notifications to all matching CARES approvers.
     This is an FYI notification, so it uses the pending-actions email pipeline
-    without requiring a response workflow.
+    without requiring a response workflow. updated=True sends the "Updated CARES
+    Registration" variant, after an aquarist answers a clarification request.
     """
 
     print ('Email services start: send_new_registration_notification')
@@ -51,6 +52,7 @@ def send_new_registration_notification(registration):
                 'approver_name': approver_user.get_full_name() or cares_approver.name,
                 'username': approver_user.username,
                 'site2_url': settings.SITE2_URL,
+                'updated': updated,
             },
             enqueue_email=True,
         )
@@ -64,17 +66,20 @@ def send_new_registration_notification(registration):
 def send_status_change_email(registration, subject, body):
     """
     Queue status-change notification to registrant using the shared pending-actions
-    framework. This creates a response-capable pending action and sends the email
-    asynchronously; the confirmation link is single-use and POST-confirmed.
+    framework, sent asynchronously. A Pending ("needs clarification") email carries a
+    link to the clarification page, valid for CARES_PENDING_RESPONSE_LINK_DAYS; other
+    statuses are informational. Replies go to DEFAULT_FROM_EMAIL, as for every site email.
     """
     if registration is None or not registration.aquarist_email:
         logger.error('Status change email not sent: missing registration or aquarist_email.')
         return False
 
+    clarification = registration.status == registration.CaresRegistrationStatus.PENDING
     action_type = _get_action_type('cares_status_change')
     action, token = create_pending_action(
         action_type,
         user=None,
+        ttl_hours=settings.CARES_PENDING_RESPONSE_LINK_DAYS * 24 if clarification else None,
         payload={
             'registration_id': registration.id,
             'to_email': registration.aquarist_email,
@@ -83,6 +88,7 @@ def send_status_change_email(registration, subject, body):
             'body': body,
             'reply_to': settings.DEFAULT_FROM_EMAIL,
             'site_url': settings.SITE2_URL or settings.SITE1_URL,
+            'clarification': clarification,
             'token': '',
         },
         enqueue_email=False,

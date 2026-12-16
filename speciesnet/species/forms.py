@@ -16,6 +16,9 @@ from .models import BapSubmission, BapGenus, BapSpecies, BapTier, SmpSubmission,
 from .models import SpeciesFeedback
 from .asn_tools.text_normalize import normalize_species_text
 from .asn_tools.asn_utils import find_species_by_name
+from .services import cares_duplicate_service
+from django.urls import reverse
+from django.utils.html import format_html
 from allauth.account.forms import SignupForm, ResetPasswordForm
 #from django_recaptcha.fields import ReCaptchaField
 #from django_recaptcha.widgets import ReCaptchaV2Invisible
@@ -261,7 +264,9 @@ class CaresSpeciesForm(SpeciesTextNormalizationMixin, ModelForm):
         fields = '__all__'
         exclude = ['render_cares', 'species_instance_count', 'category', 'manage_collection_locations', 'created_by', 'last_edited_by']
         
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, submit_label='Save Species', form_actions=True, **kwargs):
+        # submit_label: 'Save Draft for Review' on the Site 2 draft page; form_actions=False
+        # leaves out the buttons (and the form tag) for a page that wraps the form itself.
         super().__init__(*args, **kwargs)
         self.helper = FormHelper()
         self.helper.form_method = 'post'
@@ -366,11 +371,14 @@ class CaresSpeciesForm(SpeciesTextNormalizationMixin, ModelForm):
                 css_class='mb-3 section-bordered'
             ),
             FormActions(
-                Submit('submit', 'Save Species', css_class='btn btn-success btn-lg'),
+                Submit('submit', submit_label, css_class='btn btn-success btn-lg'),
                 HTML('<a href="{% url \'speciesSearch\' %}" class="btn btn-secondary btn-lg ms-2">Cancel</a>'),
                 css_class='mt-2'
             )
         )
+        if not form_actions:
+            self.helper.layout.fields.pop()
+            self.helper.form_tag = False
 
 class CaresSpeciesForm2(SpeciesTextNormalizationMixin, ModelForm):
     class Meta:
@@ -533,9 +541,11 @@ class CaresRegistrationAnonymousForm2(ModelForm):
 
     def __init__(self, *args, **kwargs):
         self.species = kwargs.pop('species', None)
+        held_photo = kwargs.pop('held_photo', None)
         super().__init__(*args, **kwargs)
 
         manage_cl = bool(self.species and getattr(self.species, 'manage_collection_locations', False))
+        self._held_photo_slot = Div(css_class='mb-1')     # filled by hold_photo()
 
         self.helper = FormHelper()
         self.helper.form_method = 'post'
@@ -609,14 +619,16 @@ class CaresRegistrationAnonymousForm2(ModelForm):
                 Field('species_source', css_class='mb-1'),
                 Field('year_acquired', css_class='mb-1'),
                 Field('verification_photo', css_class='mb-1'),
-                Field('species_has_spawned', css_class='mb-1'),
+                self._held_photo_slot,
                 Div(
                     HTML("""
                         <div class="alert alert-info mb-3">
-                            <small>💡 <strong>Please be sure to upload a good quality photo of your fish for verification purposes.</strong><br></small>
+                            <small>💡 <strong>Photos should be reasonably clear and show the fish from a side view to enable species verification.
+                            Fish should be mature enough to identify with their unique markings and colors.</strong></small>
                         </div>
                     """),
                 ),
+                Field('species_has_spawned', css_class='mb-1'),
                 css_class='mb-1'
             ),
             FormActions(
@@ -625,6 +637,64 @@ class CaresRegistrationAnonymousForm2(ModelForm):
                 css_class='mt-2'
             )
         )
+
+        # duplicate check (cares_duplicate_service): set by clean(); the confirm box stays once it has been shown
+        self.duplicate_verdict = None
+        self.additional_registration_confirmed = False
+        if self.data.get('duplicate_prompted'):
+            self._add_duplicate_confirm()
+        if held_photo:
+            self.hold_photo(held_photo)
+
+    def hold_photo(self, photo_url):
+        """Show the photo already uploaded (and kept by the view) so the form can be resubmitted without it."""
+        self.fields['verification_photo'].required = False
+        self._held_photo_slot.fields = [HTML(format_html(
+            '<input type="hidden" name="held_photo" value="1">'
+            '<div class="col-md-10 offset-md-2 mb-2"><img src="{}" alt="Your photo" style="max-height: 120px;" class="me-2 border">'
+            '<small>Your photo is saved. Choose a new file above only if you want to replace it.</small></div>',
+            photo_url))]
+
+    def _add_duplicate_confirm(self):
+        if 'confirm_additional' in self.fields:
+            return
+        self.fields['confirm_additional'] = forms.BooleanField(
+            required=False,
+            label='Yes, submit another registration',
+            help_text='For example, a different strain of this species.',
+        )
+        self.helper.layout.fields.insert(1, Div(
+            HTML('<input type="hidden" name="duplicate_prompted" value="1">'),
+            HTML("""
+                <div class="alert alert-warning mb-2">
+                    <strong>You already have an active registration for this species.</strong>
+                    Did you mean to submit another one? If so, tick the box below and submit again.
+                </div>
+            """),
+            Field('confirm_additional', css_class='mb-1'),
+            css_class='mb-2'
+        ))
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if self._errors:
+            return cleaned_data     # only check an otherwise complete submission
+        verdict, existing = cares_duplicate_service.check_new_registration(self.species, cleaned_data)
+        self.duplicate_verdict = verdict
+        received = existing.date_requested.strftime('%b %d, %Y') if existing else ''
+        if verdict == cares_duplicate_service.EXACT:
+            raise forms.ValidationError(format_html(
+                'This registration was already received on {} (status: {}), so there is no need to submit it again. '
+                'You can check your registrations on the <a href="{}">Registration Lookup</a> page.',
+                received, existing.get_status_display(), reverse('registrationLookup')))
+        if verdict == cares_duplicate_service.ASK:
+            if cleaned_data.get('confirm_additional'):
+                self.additional_registration_confirmed = True
+            else:
+                self._add_duplicate_confirm()
+                self.add_error('confirm_additional', f'Your earlier registration was received on {received} '
+                                                     f'(status: {existing.get_status_display()}).')
+        return cleaned_data
 
 
 # ASN SpeciesInstance easy CARES Reg form
@@ -706,7 +776,9 @@ class CaresRegistrationAdminForm (ModelForm):
     class Meta:
         model = CaresRegistration
         fields = '__all__'
-        exclude = ['name', 'species', 'collection_location']
+        # last_updated_by is set by the view; as a form field it was required (null=True, no blank=True),
+        # which blocked saving synced/imported registrations that have none.
+        exclude = ['name', 'species', 'collection_location', 'last_updated_by']
         widgets = { 'species_source': forms.Textarea(attrs={'rows':1,'cols':50}),
                     'species_source': forms.Textarea(attrs={'rows':1,'cols':50}),
                     'approver_notes': forms.Textarea(attrs={'rows':1,'cols':50}),}
@@ -722,6 +794,12 @@ class CaresRegistrationAdminForm (ModelForm):
             self.fields['cares_approver'].queryset = CaresApprover.objects.filter(
                 Q(specialty=species.cares_family) | Q(specialty='UDF')
             )
+
+        # The template supplies the <form> tag (multipart, for verification_photo),
+        # so crispy renders only the fields plus the Save button.
+        self.helper = FormHelper()
+        self.helper.form_tag = False
+        self.helper.add_input(Submit('submit', 'Save Changes', css_class='btn btn-success'))
 
 # registration submition by Cares Admin
 class CaresRegistrationSubmitionAdminForm (ModelForm):
@@ -854,7 +932,7 @@ class SpeciesInstanceForm (ModelForm):
     class Meta:
         model = SpeciesInstance
         fields = '__all__'
-        exclude = ['user', 'species', 'acquired_from', 'cares_registered']
+        exclude = ['user', 'species', 'cares_registered']
         widgets = {'name':                       forms.Textarea(attrs={'rows':1,'cols':50}),
                    'unique_traits':              forms.Textarea(attrs={'rows':1,'cols':50}),
                    'aquarist_species_video_url': forms.Textarea(attrs={'rows':1,'cols':50}),
@@ -870,7 +948,7 @@ class SpeciesInstanceForm2(ModelForm):
     class Meta:
         model = SpeciesInstance
         fields = '__all__'
-        exclude = ['user', 'species', 'acquired_from', 'young_available_image']
+        exclude = ['user', 'species', 'young_available_image']
         
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -1558,7 +1636,7 @@ class AquaristClubForm2 (ModelForm):
         ]
         widgets = {
             'about':              forms.Textarea(attrs={'rows': 3}),
-            'bap_guidelines':     forms.Textarea(attrs={'rows': 3}),
+            'bap_guidelines':     forms.Textarea(attrs={'rows': 8}),
         }
           
     def __init__(self, *args, **kwargs):
@@ -1649,8 +1727,21 @@ class AquaristClubForm2 (ModelForm):
             'style': 'max-width: 250px;',
             'class': 'form-control'
         })
+        self.fields['bap_invite_interval_days'].help_text = 'Minimum days before a non-member seller is re-invited to join after a BAP import.'
+        self.fields['bap_invite_interval_days'].widget.attrs.update({
+            'style': 'max-width: 250px;',
+            'class': 'form-control'
+        })
         self.fields['cares_smp_multiplier'].help_text = 'SMP points multiplier applied to base BAP points.'
+        self.fields['cares_smp_multiplier'].widget.attrs.update({
+            'style': 'max-width: 250px;',
+            'class': 'form-control'
+        })
         self.fields['cares_smp_year_cap'].help_text = 'Maximum maintenance year multiplier applied in SMP.'
+        self.fields['cares_smp_year_cap'].widget.attrs.update({
+            'style': 'max-width: 250px;',
+            'class': 'form-control'
+        })
         self.fields['require_spawning_notes'].help_text = 'Require spawning notes before BAP/SMP approval.'
         self.fields['require_fry_rearing_notes'].help_text = 'Require fry-rearing notes before BAP/SMP approval.'
         self.fields['auction_fish_slug'].widget.attrs.update({
@@ -1713,6 +1804,7 @@ class AquaristClubForm2 (ModelForm):
                 Field('cares_muliplier', css_class='mb-1'),
                 Field('bap_start_date', css_class='mb-1'),
                 Field('bap_end_date', css_class='mb-1'),
+                Field('bap_invite_interval_days', css_class='mb-1'),
                 Field('cares_smp_multiplier', css_class='mb-1'),
                 Field('cares_smp_year_cap', css_class='mb-1'),
                 Field('require_spawning_notes', css_class='mb-1'),
@@ -1892,7 +1984,7 @@ class UserProfileForm2(ModelForm):
                   'is_private_name', 'is_private_email', 'is_private_location',
                   'prefer_tile_view',
                   'instagram_url', 'facebook_url', 'youtube_url' ]
-        #exclude = ['user', 'species', 'acquired_from', 'young_available_image']
+        #exclude = ['user', 'species', 'young_available_image']
         
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -2088,10 +2180,16 @@ class EmailAquaristForm (ModelForm):
                     'email_text':         forms.Textarea(attrs={'rows':10,'cols':50}),}       
 
 class ImportCsvForm (ModelForm):
+    # Explicit field list, not '__all__': ImportArchive.source (default CSV)
+    # must never be user-editable, and import_csv_file is blank=True on the
+    # model only for CSO_SYNC batches - every CSV upload still requires a file.
     class Meta:
         model = ImportArchive
-        fields = '__all__'
-        exclude = ['name', 'aquarist', 'import_results_file', 'import_status']
+        fields = ['import_csv_file']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['import_csv_file'].required = True
 
 class ImportSpeciesCollectionLocationsForm(forms.Form):
     csv_file = forms.FileField()
@@ -2129,16 +2227,61 @@ class SpeciesImportStagingForm(ModelForm):
     CSO text" button in the template) = accept CSO's wording verbatim (D1) -
     there's no separate flag for this: commit_species_import_staging detects
     it by comparing the final text to CSO's proposed text and attributes a
-    SpeciesReferenceLink automatically. Ignored for CSV batches.
+    SpeciesReferenceLink automatically.
+
+    CSV batches use the final text the same way (pre-filled at staging), plus
+    an accept_<field> checkbox per changed non-text field (accept_fields),
+    stored as changed_fields[field]['accept'] for the commit to honour.
+
+    text_fields limits which final_* fields this form handles - a final-text
+    box the page doesn't show must not be wiped by a POST that lacks it.
     """
     class Meta:
         model = SpeciesImportStaging
         fields = ['review_status', 'review_notes', 'final_description', 'final_local_distribution']
         widgets = {
-            'review_notes': forms.Textarea(attrs={'rows': 3, 'cols': 60}),
-            'final_description': forms.Textarea(attrs={'rows': 6, 'cols': 60}),
-            'final_local_distribution': forms.TextInput(attrs={'size': 60}),
+            'review_status': forms.RadioSelect(attrs={'class': 'btn-check'}),   # rendered as a button group
+            'review_notes': forms.Textarea(attrs={'rows': 3, 'class': 'form-control'}),
+            'final_description': forms.Textarea(attrs={'rows': 6, 'class': 'form-control'}),
+            'final_local_distribution': forms.Textarea(attrs={'rows': 2, 'class': 'form-control'}),
         }
+
+    def __init__(self, *args, accept_fields=(), text_fields=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        # 'Approved with Override' commits exactly like 'Approved' now that the
+        # accept checkboxes decide which fields are written, so reviewers aren't
+        # offered it. Older rows still holding it show as Approved here.
+        override = SpeciesImportStaging.ReviewStatus.APPROVED_OVERRIDE
+        self.fields['review_status'].choices = [
+            choice for choice in self.fields['review_status'].choices if choice[0] != override
+        ]
+        if self.instance.review_status == override:
+            self.initial['review_status'] = SpeciesImportStaging.ReviewStatus.APPROVED
+        self.accept_fields = list(accept_fields)
+        changed_fields = self.instance.changed_fields or {}
+        for field in self.accept_fields:
+            self.fields[f'accept_{field}'] = forms.BooleanField(
+                required=False,
+                initial=bool(changed_fields.get(field, {}).get('accept')),
+                widget=forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            )
+        if text_fields is not None:
+            for field in ('description', 'local_distribution'):
+                if field not in text_fields:
+                    del self.fields[f'final_{field}']
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        if self.accept_fields:
+            changed_fields = dict(instance.changed_fields or {})
+            for field in self.accept_fields:
+                entry = dict(changed_fields.get(field) or {})
+                entry['accept'] = self.cleaned_data.get(f'accept_{field}', False)
+                changed_fields[field] = entry
+            instance.changed_fields = changed_fields
+        if commit:
+            instance.save()
+        return instance
 
     def clean_final_description(self):
         return normalize_species_text(self.cleaned_data.get('final_description'), keep_linebreaks=True)

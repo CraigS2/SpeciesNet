@@ -87,6 +87,26 @@ class SpeciesInstanceLogEntryViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'species/createSpeciesInstanceLogEntry.html')
 
+    def test_create_log_entry_forbidden_for_non_owner(self):
+        """Only the owner or staff can add log entries to a species instance"""
+        self.client.login(email='user2@test.com', password='testpass123')
+        url = reverse('createSpeciesInstanceLogEntry', args=[self.species_instance.id])
+        self.assertEqual(self.client.get(url).status_code, 403)
+        response = self.client.post(url, {'name': 'Intruder entry', 'log_entry_notes': 'Not mine'})
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(SpeciesInstanceLogEntry.objects.filter(name='Intruder entry').exists())
+
+    def test_create_log_entry_allowed_for_staff(self):
+        self.client.login(email='staff@test.com', password='testpass123')
+        url = reverse('createSpeciesInstanceLogEntry', args=[self.species_instance.id])
+        response = self.client.post(url, {'name': 'Staff entry', 'log_entry_notes': 'Admin fix'})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(SpeciesInstanceLogEntry.objects.filter(name='Staff entry', speciesInstance=self.species_instance).exists())
+
+    def test_create_log_entry_missing_instance_is_404(self):
+        self.client.login(email='user1@test.com', password='testpass123')
+        self.assertEqual(self.client.get(reverse('createSpeciesInstanceLogEntry', args=[999999])).status_code, 404)
+
     def test_create_log_entry_post_valid_data(self):
         """Test POST request to create log entry with valid data"""
         self.client.login(email='user1@test.com', password='testpass123')

@@ -379,12 +379,12 @@ def create_bap_submission(species_instance, club, committed_by=None):
         )
         bap_genus.save()
 
-    try:
-        club_member = AquaristClubMember.objects.get(user=species_instance.user, club=club)
-        club_member.bap_participant = True
-        club_member.save(update_fields=['bap_participant'])
-    except AquaristClubMember.DoesNotExist:
+    # filter, not get: tolerate a duplicate membership row (the oldest one is used)
+    club_member = AquaristClubMember.objects.filter(user=species_instance.user, club=club).order_by('id').first()
+    if club_member is None:
         raise ValueError(f'User "{species_instance.user.username}" is not a member of club "{club.name}".')
+    club_member.bap_participant = True
+    club_member.save(update_fields=['bap_participant'])
 
     current_year = _current_open_bap_year(club)
     year_value = current_year.year_label if current_year else species_instance.created.year
@@ -418,7 +418,7 @@ def recalculate_bap_leaderboard_for_year(club, bap_year):
         return BapLeaderboard.objects.none()
 
     if BapLeaderboard.objects.filter(club=club, bap_year=bap_year, is_final=True).exists():
-        return BapLeaderboard.objects.filter(club=club, bap_year=bap_year).order_by('-points', '-species_count')
+        return BapLeaderboard.objects.filter(club=club, bap_year=bap_year).select_related('aquarist').order_by('-points', '-species_count')
 
     with transaction.atomic():
         BapLeaderboard.objects.filter(club=club, bap_year=bap_year).delete()
@@ -427,7 +427,7 @@ def recalculate_bap_leaderboard_for_year(club, bap_year):
             club=club,
             bap_year=bap_year,
             status=BapSubmission.BapSubmissionStatus.APPROVED,
-        ).select_related('speciesInstance__species', 'aquarist')
+        ).select_related('species', 'speciesInstance__species', 'aquarist')
 
         per_user = {}
         for sub in submissions:
@@ -456,7 +456,7 @@ def recalculate_bap_leaderboard_for_year(club, bap_year):
         if entries:
             BapLeaderboard.objects.bulk_create(entries)
 
-    return BapLeaderboard.objects.filter(club=club, bap_year=bap_year).order_by('-points', '-species_count')
+    return BapLeaderboard.objects.filter(club=club, bap_year=bap_year).select_related('aquarist').order_by('-points', '-species_count')
 
 
 def _update_bap_lifetime_total(submission):

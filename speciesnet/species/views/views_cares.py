@@ -8,8 +8,13 @@ Species-related views: CRUD operations, search, comments, reference links
 from .base import *
 from django.conf import settings
 from django.template.loader import render_to_string
-from species.services.email_services import send_new_registration_notification, send_status_change_email, send_registration_summary_email
+from django.core.files.storage import default_storage
+from species.services.email_services import send_new_registration_notification, send_status_change_email
 from species.services.bap_service import reassign_bap_genus_example_species
+from species.services.cares_update_service import stamp_review_on_approval
+from species.services import cares_duplicate_service, cares_update_service, species_draft_service
+from .views_feedback import open_species_feedback
+from django.core.files.uploadedfile import UploadedFile
 from species.asn_tools.asn_csv_cares_tools import import_legacy_cares_registrations, import_csv_species_external_ids
 
 
@@ -29,7 +34,8 @@ def caresSpecies(request, pk):
         show_iucn_assessment = False
     speciesInstances = SpeciesInstance.objects.filter(species=species)
     speciesReferenceLinks = SpeciesReferenceLink.objects.filter(species=species).order_by('created')
-    userCanEdit = user_can_edit_s(request.user, species)
+    # Site 2 Species Admins see the edit tools too: their species edits go through drafts
+    userCanEdit = user_can_edit_s(request.user, species) or user_can_draft_species(request.user, species.cares_family)
 
     if request.user.is_authenticated:
         logger.info('User %s visited species page: %s.', request.user.username, species.name)
@@ -42,7 +48,9 @@ def caresSpecies(request, pk):
         'speciesReferenceLinks': speciesReferenceLinks,
         'renderCares': renderCares,
         'show_iucn_assessment': show_iucn_assessment,
-        'userCanEdit': userCanEdit    }
+        'userCanEdit': userCanEdit,
+        'open_feedback': open_species_feedback(species) if userCanEdit else [],
+    }
     return render(request, 'species/cares/caresSpecies.html', context)
 
 
@@ -50,6 +58,10 @@ def caresSpecies(request, pk):
 @login_required(login_url='login')
 def createCaresSpecies(request):
     register_heif_opener()
+    if not user_can_publish_species(request.user):
+        if user_can_draft_species(request.user):
+            return _createCaresSpeciesDraft(request)
+        raise PermissionDenied()
     form = CaresSpeciesForm()
     
     if request.method == 'POST':
@@ -91,6 +103,82 @@ def createCaresSpecies(request):
     return render(request, 'species/cares/editCaresSpecies.html', context)
 
 
+def _new_upload(value):
+    """A newly uploaded file from a form's cleaned_data (not the species' existing image)."""
+    return value if isinstance(value, UploadedFile) else None
+
+
+def _createCaresSpeciesDraft(request):
+    """Site 2 Species Admin: a new species is saved as a draft for review (Species Edit Drafts N-1)."""
+    families = species_admin_families(request.user)
+    form = CaresSpeciesForm(submit_label='Save Draft for Review')
+    if request.method == 'POST':
+        form = CaresSpeciesForm(request.POST, request.FILES, submit_label='Save Draft for Review')
+        if form.is_valid():
+            values = species_draft_service.form_values(form.cleaned_data)
+            existing = find_species_by_name(values['name'])
+            if existing is not None:
+                messages.info(request, f"{values['name']} already exists.  Please use this Species entry.")
+                return HttpResponseRedirect(reverse("caresSpecies", args=[existing.id]))
+            if values['cares_classification'] == Species.CaresStatus.NOT_CARES_SPECIES:
+                form.add_error('cares_classification', "Cares Species must declare Risk Classification. Cannot use 'Undefined'")
+            if values['cares_family'] not in families:
+                form.add_error('cares_family', 'Choose one of the CARES families you approve for.')
+            if species_draft_service.open_new_draft_named(values['name']):
+                form.add_error('name', 'A new species draft with this name is already waiting for review.')
+            if form.is_valid():
+                species_draft_service.save_draft(request.user, None, values, _new_upload(form.cleaned_data.get('species_image')), request)
+                messages.success(request, f'"{values["name"]}" was saved as a draft and sent for review.')
+                return HttpResponseRedirect(reverse("caresSpeciesSearch"))
+        messages.error(request, 'Please correct the errors highlighted below.')
+
+    context = {'form': form, 'draft_mode': True}
+    return render(request, 'species/cares/editCaresSpecies.html', context)
+
+
+def _editCaresSpeciesDraft(request, species):
+    """
+    Site 2 Species Admin: edits are saved as the species' one open draft for
+    review (Species Edit Drafts D-1..D-5); Species is never changed here.
+    """
+    families = species_admin_families(request.user)
+    draft = species_draft_service.open_draft(species)
+    if request.method == 'POST':
+        # a fresh copy: binding a ModelForm writes the posted values onto its instance
+        form = CaresSpeciesForm(request.POST, request.FILES, instance=Species.objects.get(pk=species.pk),
+                                submit_label='Save Draft for Review')
+        if form.is_valid():
+            values = species_draft_service.form_values(form.cleaned_data)
+            if values['cares_family'] not in families:
+                form.add_error('cares_family', 'Choose one of the CARES families you approve for.')
+            else:
+                try:
+                    species_draft_service.save_draft(request.user, species, values,
+                                                     _new_upload(form.cleaned_data.get('species_image')), request)
+                except species_draft_service.DraftError as e:
+                    form.add_error(None, str(e))
+                else:
+                    messages.success(request, 'Your changes were saved as a draft and sent for review.')
+                    return HttpResponseRedirect(reverse("caresSpecies", args=[species.id]))
+        messages.error(request, 'Please correct the errors highlighted below.')
+    else:
+        initial = species_draft_service.form_initial(draft, species) if draft else None
+        if draft:
+            messages.info(request, 'An existing species edit draft was found and has been reloaded.')
+        form = CaresSpeciesForm(instance=species, initial=initial, submit_label='Save Draft for Review')
+
+    context = {
+        'form': form,
+        'species': species,
+        'draft_mode': True,
+        'draft': draft,
+        'draft_saved_by': species_draft_service.saved_by(draft) if draft else [],
+        'draft_photo_url': species_draft_service.draft_photo_url(draft) if draft else '',
+        'open_feedback': open_species_feedback(species),
+    }
+    return render(request, 'species/cares/editCaresSpecies.html', context)
+
+
 ### Edit Species
 @login_required(login_url='login')
 def editCaresSpecies(request, pk):
@@ -98,6 +186,8 @@ def editCaresSpecies(request, pk):
     species = get_object_or_404(Species, pk=pk)
     userCanEdit = user_can_edit_s(request.user, species)
     if not userCanEdit:
+        if user_can_draft_species(request.user, species.cares_family):
+            return _editCaresSpeciesDraft(request, species)
         raise PermissionDenied()
 
     if request.method == 'POST': 
@@ -125,7 +215,9 @@ def editCaresSpecies(request, pk):
     else:
         form = CaresSpeciesForm(instance=species)
 
-    context = {'form': form, 'species': species}
+    context = {'form': form, 'species': species, 'userCanDelete': True,
+               'open_draft': species_draft_service.open_draft(species),
+               'open_feedback': open_species_feedback(species)}
     return render(request, 'species/cares/editCaresSpecies.html', context)
 
 @login_required(login_url='login')
@@ -161,7 +253,8 @@ def editCaresSpecies2(request, pk):         # admin only for full editing of hid
     else:
         form = CaresSpeciesForm2(instance=species)
 
-    context = {'form': form, 'species': species}
+    context = {'form': form, 'species': species, 'userCanDelete': True,
+               'open_feedback': open_species_feedback(species)}
     return render(request, 'species/cares/editCaresSpecies.html', context)
 
 ### Delete Species
@@ -174,7 +267,9 @@ def deleteCaresSpecies(request, pk):
     
     speciesInstances = SpeciesInstance.objects.filter(species=species)
     if speciesInstances.count() > 0:
-        msg = f'{species.name} has {speciesInstances.count()} aquarist entries and cannot be deleted.'
+        ids = ', '.join(str(pk) for pk in speciesInstances.order_by('id').values_list('id', flat=True))
+        msg = (f'{species.name} has {speciesInstances.count()} aquarist entries and cannot be deleted '
+               f'(currently used by speciesInstance{"s" if speciesInstances.count() > 1 else ""} {ids}).')
         messages.info(request, msg)
         logger.warning('User %s attempted to delete species:  %s with speciesInstance dependencies. Deletion blocked.', request.user.username, species.name)
         return HttpResponseRedirect(reverse("species", args=[species.id]))
@@ -208,7 +303,7 @@ class CaresSpeciesListView(ListView):
     paginate_by = 200
 
     def get_queryset(self):
-        queryset = Species.objects.filter(render_cares=True)
+        queryset = Species.objects.filter(render_cares=True).annotate(registration_count=Count('species_registrations'))
         cares_family = self.request.GET.get('cares_family', '')
         global_region = self.request.GET.get('global_region', '')
         query_text = self.request.GET.get('q', '')
@@ -239,6 +334,7 @@ class CaresSpeciesListView(ListView):
         context['selected_region'] = self.request.GET.get('global_region', '')
         context['query_text'] = self.request.GET.get('q', '')
         context['userCanEdit'] = user_can_edit (self.request.user)
+        context['userCanAddSpecies'] = user_can_publish_species(self.request.user) or user_can_draft_species(self.request.user)
 
         return context
 
@@ -281,22 +377,14 @@ def registrationLookup(request):
             messages.error(request, 'Please enter a valid email address.')
             return render(request, 'species/cares/registrationLookup.html')
         
-        # get all matching registrations - iexact (case-insensitive exact match)
-        #                                - select_related (performance optimization using SQL JOIN avoids N+X queries)
-        registrations = CaresRegistration.objects.filter(aquarist_email__iexact=email).select_related(
-            'species', 'affiliate_club', 'cares_approver').order_by('-date_requested')
-
-        # Never render registration details to whoever typed the email in — send
-        # the summary to that address instead, and show the same confirmation
-        # message either way so the page can't be used to probe which emails
-        # have registrations on file.
-        if registrations.exists():
-            send_registration_summary_email(email, registrations)
-            logger.info('registrationLookup inquiry for %s matched %d registration(s); summary emailed.', email, registrations.count())
-        else:
-            logger.info('registrationLookup inquiry for %s found no registrations; no email sent.', email)
-
-        messages.success(request, f'A summary of your CARES Registrations has been sent to {email}.')
+        # Never render registration details to whoever typed the email in: the
+        # registrations (and, for a club's CARES liaison, the club's registrations)
+        # go to that address, with an update link. The message is the same whether
+        # an email was sent, the request was throttled, or nothing was found, so the
+        # page can't be used to probe which emails are on file.
+        cares_update_service.send_self_requests(email)
+        messages.success(request, 'If CARES registrations are linked to this address, an email will be sent.\n'
+                                  'Only one email may be sent per hour.')
         return render(request, 'species/cares/registrationLookup.html')
 
     logger.info('User visited registrationLookup page.')
@@ -320,15 +408,37 @@ def registerCaresSelectSpecies(request):
 
 ### Register CARES Species (Annonymous User)
 
+# When the form is shown again (duplicate question, other errors) the uploaded photo is kept so it
+# need not be chosen again. The session, not the page, says which file, so a page can't name another photo.
+# A kept photo that is never used is left in media, like a replaced photo elsewhere.
+HELD_PHOTO_SESSION_KEY = 'cares_held_photo'
+
+def _held_photo_name(request, species):
+    held = request.session.get(HELD_PHOTO_SESSION_KEY) or {}
+    if request.POST.get('held_photo') and held.get('species_id') == species.id and held.get('name'):
+        return held['name']
+    return None
+
+def _hold_photo(request, species, upload):
+    """Resize and store the upload now (no registration saved yet); returns the stored file."""
+    holder = CaresRegistration()
+    holder.verification_photo.save(upload.name, upload, save=False)
+    processUploadedImageFile(holder.verification_photo, species.name, request, save_instance=False)
+    request.session[HELD_PHOTO_SESSION_KEY] = {'species_id': species.id, 'name': holder.verification_photo.name}
+    return holder.verification_photo
+
 def registerCaresSpecies(request, pk):
     register_heif_opener()
     cares_species = get_object_or_404(Species, pk=pk)
     collection_location_required = cares_species.manage_collection_locations
 
-    print ('Begin annoymous CARES Registration on Site 2')
+    print ('Begin annoymous CARES Registration on Site 2: ' + cares_species.name)
 
     if request.method == 'POST':
-        form = CaresRegistrationAnonymousForm2(request.POST, request.FILES, species=cares_species)
+        held_photo_name = _held_photo_name(request, cares_species)
+        new_photo = 'verification_photo' in request.FILES
+        form = CaresRegistrationAnonymousForm2(request.POST, request.FILES, species=cares_species,
+                                               held_photo=default_storage.url(held_photo_name) if held_photo_name else None)
 
         if form.is_valid():
             try:
@@ -357,30 +467,58 @@ def registerCaresSpecies(request, pk):
                 cares_reg.last_updated_by = None
                 cares_reg.affiliated_club = None
                 cares_reg.cares_approver = get_matching_cares_approver(cares_species)
+                if not new_photo and held_photo_name:
+                    cares_reg.verification_photo.name = held_photo_name     # already resized when kept
+                if form.additional_registration_confirmed:
+                    cares_reg.submitter_notes = '\n'.join(filter(None, [cares_reg.submitter_notes,
+                                                                        cares_duplicate_service.ADDITIONAL_REGISTRATION_NOTE]))
                 cares_reg.save()
 
                 print ('New Cares Registration Saved: ' + cares_reg.name)
 
-                if cares_reg.verification_photo:
+                if new_photo:
                     processUploadedImageFile(cares_reg.verification_photo, cares_species.name, request)
+                request.session.pop(HELD_PHOTO_SESSION_KEY, None)
                 if getattr(settings, 'SITE_ID', 1) == 2:
                     #send_new_registration_notification(cares_reg, request)
                     print ('New Cares Registration - DB updated queuing email notification: send_new_registration_notification')
                     send_new_registration_notification(cares_reg)                    
                 logger.info('Cares Registration Added: %s (%s)', cares_species.name, str(cares_reg.id))
-                messages.success(request, f'CARES "{cares_species.name}" registration submitted!')
-                return HttpResponseRedirect(reverse("caresSpecies", args=[cares_species.id]))
+                # confirmation page reads the id from the session so registrations can't be browsed by id
+                request.session['cares_registration_submitted'] = cares_reg.id
+                return HttpResponseRedirect(reverse("registerCaresSpeciesSubmitted"))
             except Exception as e:
                 logger.error(f"Unexpected error registering cares species: {str(e)}", exc_info=True)
                 messages.error(request, f'An unexpected error occurred: {str(e)}')
+        elif form.duplicate_verdict == cares_duplicate_service.EXACT:
+            logger.info('Duplicate Cares Registration rejected for species_id=%s', pk)
+            messages.warning(request, 'This registration has already been received. There is no need to submit it again.')
+        elif form.duplicate_verdict == cares_duplicate_service.ASK and not form.additional_registration_confirmed:
+            logger.info('Possible duplicate Cares Registration, asking submitter to confirm for species_id=%s', pk)
+            messages.warning(request, 'You already have an active registration for this species. Please confirm below.')
         else:
             logger.warning(f"Cares Registration form validation failed for species_id={pk}: {form.errors.as_text()}")
             messages.error(request, 'Please correct the errors highlighted below.')
+
+        if (not form.is_valid() and new_photo and form.duplicate_verdict != cares_duplicate_service.EXACT
+                and 'verification_photo' not in form.errors):
+            form.hold_photo(_hold_photo(request, cares_species, form.cleaned_data['verification_photo']).url)
     else:
         form = CaresRegistrationAnonymousForm2(species=cares_species)
 
     context = {'form': form, 'cares_species': cares_species}
     return render(request, 'species/cares/registerCaresSpecies.html', context)    
+
+
+### Register CARES Species - Submitted confirmation (Annonymous User)
+
+def registerCaresSpeciesSubmitted(request):
+    """Confirmation after registerCaresSpecies, so submitters know it was received and don't resubmit."""
+    registration = CaresRegistration.objects.select_related('species', 'affiliate_club', 'collection_location').filter(
+        pk=request.session.get('cares_registration_submitted')).first()
+    if registration is None:
+        return redirect('registerCaresSelectSpecies')
+    return render(request, 'species/cares/registerCaresSpeciesSubmitted.html', {'registration': registration})
 
 
 ### reg submitter email notifications for certain reg status changes
@@ -449,11 +587,12 @@ def editCaresRegistration(request, pk):
         if form.is_valid():
             try:
                 registration = form.save(commit=False)
-                if registration.verification_photo:
-                    processUploadedImageFile(registration.verification_photo, registration.name, request)
+                # No photo processing here: the approval form has no photo field, so there is never a new upload
+                # (re-processing the stored photo rewrote it on every save, and failed if the file was missing).
                 # manage hidden fields 'name', 'last_updated_by - fields set by app: 'aquarist', 'species'
                 # set by submitter: 'species_source', 'collection_location', 'year_acquired', 'verification_photo', 'species_has_spawned', 'offspring_shared'
                 registration.last_updated_by = request.user
+                stamp_review_on_approval(registration, old_status)   # approval counts as a CARES review
 
                 # Resolve collection_location FK if species uses managed locations
                 if species and species.manage_collection_locations:
@@ -504,12 +643,15 @@ def editCaresRegistrationAdmin(request, pk):        # admin only for full editin
         if form.is_valid():
             try:
                 registration = form.save(commit=False)
-                if registration.verification_photo:
-                    processUploadedImageFile(registration.verification_photo, registration.name, request)
                 # manage hidden fields 'name', 'last_updated_by - fields set by app: 'aquarist', 'species'
                 # set by submitter: 'species_source', 'collection_location', 'year_acquired', 'verification_photo', 'species_has_spawned', 'offspring_shared'
                 registration.last_updated_by = request.user
+                stamp_review_on_approval(registration, old_status)   # approval counts as a CARES review
                 registration.save()
+                # Resize only a newly uploaded photo, and only after save() has stored it under
+                # images/%Y/%m/%d - before that its path points at the bare MEDIA_ROOT filename.
+                if 'verification_photo' in request.FILES and registration.verification_photo:
+                    processUploadedImageFile(registration.verification_photo, registration.name, request)
                 logger.info('User %s edited cares registration: %s (%s)', request.user.username, registration.name, str(registration.id))
                 if _is_status_change_notification_transition(old_status, registration.status):
                     return HttpResponseRedirect(reverse("caresRegistrationNotifyAquarist", args=[registration.id]))
@@ -592,7 +734,7 @@ def deleteCaresRegistration(request, pk):
     if request.method == 'POST':
         logger.info('User %s deleted caresRegistration: %s', request.user.username, registration.name)
         registration.delete()
-        return redirect('caresSpeciesSearch')
+        return redirect('caresRegistrations')
     object_type = 'CARES Registration'
     object_name = registration.name
     context = {'object_type': object_type, 'object_name': object_name}
@@ -778,6 +920,8 @@ def caresApprovers(request):
 
 @login_required(login_url='login')
 def exportCaresRegistrations(request):
+    if not user_can_edit(request.user):     # exports are staff only
+        raise PermissionDenied()
     return export_csv_caresRegistrations()
 
 

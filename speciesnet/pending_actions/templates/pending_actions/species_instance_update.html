@@ -1,0 +1,82 @@
+{% extends 'main.html' %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <div class="card shadow-sm">
+        <div class="card-body p-4">
+            <h3 class="mb-2">Aquarist species review for {{ payload.aquarist_name }}</h3>
+            <p class="mb-1">
+                Update anything that's out of date. Everything you leave unchanged will be recorded as still current.
+                Untick <strong>Still keeping</strong> for any species you no longer have.
+            </p>
+            <p class="text-muted small">
+                This link works until {{ action.expires_at|date:"F j, Y" }}. You can come back and change your answers until then.
+                Spawned and Reared fry can only be turned on here; use the species link for anything else.
+            </p>
+
+            {% if instances %}
+            <form method="post" id="species-update-form">
+                {% csrf_token %}
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="text-center">Still keeping</th>
+                                <th>Photo</th>
+                                <th>Species</th>
+                                <th class="text-center">Spawned</th>
+                                <th class="text-center">Reared fry</th>
+                                <th class="text-center">Young available now</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for si in instances %}
+                            <tr class="species-update-row">
+                                <td class="text-center"><input class="form-check-input keep-box" type="checkbox" name="keep_{{ si.id }}" aria-label="Still keeping" checked></td>
+                                <td>{% if si.aquarist_species_image %}<img src="{{ si.aquarist_species_image.url }}" alt="" style="width: 64px; height: 48px; object-fit: cover;" class="rounded">{% endif %}</td>
+                                <td>
+                                    <a href="{% url 'speciesInstance' si.id %}" target="_blank" rel="noopener"><em>{{ si.name }}</em></a>
+                                    {% if si.species and si.species.name != si.name %}<div class="text-muted small"><em>{{ si.species.name }}</em></div>{% endif %}
+                                </td>
+                                <td class="text-center"><input class="form-check-input flag-box" type="checkbox" name="sp_{{ si.id }}" aria-label="Spawned" {% if si.have_spawned %}checked disabled data-locked="1"{% endif %}></td>
+                                <td class="text-center"><input class="form-check-input flag-box" type="checkbox" name="rf_{{ si.id }}" aria-label="Reared fry" {% if si.have_reared_fry %}checked disabled data-locked="1"{% endif %}></td>
+                                <td class="text-center"><input class="form-check-input flag-box" type="checkbox" name="ya_{{ si.id }}" aria-label="Young available now" {% if si.young_available %}checked{% endif %}></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <button type="submit" class="btn btn-success" id="species-update-submit">Save and confirm</button>
+            </form>
+            <script>
+            // One button: "Everything is current" until something changes, then "Save changes and confirm the rest".
+            // Unticking Still keeping greys out that row's other boxes. Both labels submit the same form.
+            (function () {
+                var form = document.getElementById('species-update-form');
+                var button = document.getElementById('species-update-submit');
+                var boxes = Array.prototype.slice.call(form.querySelectorAll('input[type=checkbox]'));
+                var initial = boxes.map(function (box) { return box.checked; });
+                function refresh() {
+                    var changed = boxes.some(function (box, i) { return box.checked !== initial[i]; });
+                    button.textContent = changed ? 'Save changes and confirm the rest' : 'Everything is current';
+                }
+                form.querySelectorAll('.keep-box').forEach(function (keep) {
+                    keep.addEventListener('change', function () {
+                        var row = keep.closest('tr');
+                        row.querySelectorAll('.flag-box').forEach(function (flag) {
+                            flag.disabled = !keep.checked || flag.dataset.locked === '1';
+                        });
+                        row.classList.toggle('text-muted', !keep.checked);
+                    });
+                });
+                boxes.forEach(function (box) { box.addEventListener('change', refresh); });
+                refresh();
+            })();
+            </script>
+            {% else %}
+            <div class="alert alert-info mb-0">There are no species left to review on this link.</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock content %}

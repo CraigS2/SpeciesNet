@@ -1,0 +1,62 @@
+{% extends 'main.html' %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="card shadow-sm">
+        <div class="card-body p-4">
+            {% if registration %}
+            <h3 class="mb-2">Update your CARES registration: <em>{{ species_name }}</em></h3>
+            <p class="text-muted small mb-3">Registered {{ registration.date_requested|date:"F j, Y" }} by {{ registration.aquarist_name }}</p>
+
+            {% if request_body %}
+            <div class="alert alert-secondary">
+                <strong>What the CARES team asked:</strong>
+                <div class="mt-2">{{ request_body|linebreaksbr }}</div>
+            </div>
+            {% endif %}
+
+            <p>Update your <strong>Species Source</strong> and/or upload a <strong>new photo</strong>, then click
+                <strong>Send My Update to CARES</strong>. Your registration goes back to the CARES team for review.</p>
+
+            <form method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                {% if form.non_field_errors %}<div class="alert alert-danger">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+
+                <div class="mb-3">
+                    <label class="form-label fw-bold" for="{{ form.species_source.id_for_label }}">{{ form.species_source.label }}</label>
+                    {{ form.species_source }}
+                    <div class="form-text">Where you obtained your fish. Add any details the CARES team asked for.</div>
+                    {% for error in form.species_source.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                </div>
+
+                <div class="row mb-3">
+                    <div class="col-md-5 mb-2">
+                        <div class="fw-bold mb-1">Current photo</div>
+                        {% if registration.verification_photo %}
+                        <img src="{{ registration.verification_photo.url }}" alt="Current verification photo" class="img-fluid border" style="max-height: 240px;">
+                        {% else %}
+                        <p class="text-muted">No photo on file.</p>
+                        {% endif %}
+                    </div>
+                    <div class="col-md-7">
+                        <label class="form-label fw-bold" for="{{ form.updated_photo.id_for_label }}">{{ form.updated_photo.label }} (optional)</label>
+                        {{ form.updated_photo }}
+                        {% for error in form.updated_photo.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                        <div class="alert alert-info mt-2 mb-0">
+                            <small>💡 <strong>Photos should be reasonably clear and show the fish from a side view to enable species verification.
+                            Fish should be mature enough to identify with their unique markings and colors.</strong></small>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-success">Send My Update to CARES</button>
+            </form>
+            <p class="text-muted small mt-3 mb-0">This link works until {{ action.expires_at|date:"F j, Y" }}.{% if admin_email %} Questions? Contact {{ admin_email }}.{% endif %}</p>
+            {% else %}
+            <h3 class="mb-2">This registration is no longer waiting for an update</h3>
+            <p class="mb-0">The CARES team has already reviewed it, or sent you a newer email about it. Please use the link in your most recent email.{% if admin_email %} Questions? Contact {{ admin_email }}.{% endif %}</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock content %}

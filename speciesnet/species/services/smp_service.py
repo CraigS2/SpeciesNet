@@ -94,12 +94,12 @@ def create_smp_submission(species_instance, club, committed_by=None):
 
     points_data = resolve_smp_points(species_instance, club, open_year)
 
-    try:
-        club_member = AquaristClubMember.objects.get(user=species_instance.user, club=club)
-        club_member.bap_participant = True
-        club_member.save(update_fields=['bap_participant'])
-    except AquaristClubMember.DoesNotExist:
+    # filter, not get: tolerate a duplicate membership row (the oldest one is used)
+    club_member = AquaristClubMember.objects.filter(user=species_instance.user, club=club).order_by('id').first()
+    if club_member is None:
         raise ValueError(f'User "{species_instance.user.username}" is not a member of club "{club.name}".')
+    club_member.bap_participant = True
+    club_member.save(update_fields=['bap_participant'])
 
     submission = SmpSubmission.objects.create(
         name=f'{species_instance.user.username} - {club.name} - {species_instance.name}',

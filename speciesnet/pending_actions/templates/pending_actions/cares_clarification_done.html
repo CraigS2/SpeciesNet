@@ -1,0 +1,14 @@
+{% extends 'main.html' %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="card shadow-sm">
+        <div class="card-body p-4">
+            <h3 class="mb-3">Thank you - your update was sent to CARES</h3>
+            <p>Your registration for <em>{{ species_name }}</em> is back with the CARES team for review{% if lines %}: {{ lines|join:"; " }}{% endif %}.</p>
+            <p class="text-muted small mb-1">Need to correct something? You can <a href="{{ update_again_url }}">update it again</a> until the CARES team reviews it.</p>
+            {% if admin_email %}<p class="text-muted small mb-0">Questions? Contact {{ admin_email }}.</p>{% endif %}
+        </div>
+    </div>
+</div>
+{% endblock content %}

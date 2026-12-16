@@ -1,8 +1,13 @@
 <html>
   <body style="font-family: Arial, sans-serif; color: #212529; line-height: 1.5;">
     <div style="max-width: 680px; margin: 0 auto; border: 1px solid #d9dee3; border-radius: 6px; padding: 16px;">
+      {% if updated %}
+      <h2 style="margin-top: 0;">Updated CARES Registration</h2>
+      <p style="margin-top: 0; color: #6c757d;">The aquarist has answered a request for more information or a new photo. The registration is Open again and may require your review.</p>
+      {% else %}
       <h2 style="margin-top: 0;">New CARES Registration</h2>
       <p style="margin-top: 0; color: #6c757d;">A new registration has been submitted and may require your review.</p>
+      {% endif %}
 
       <h3 style="margin-bottom: 6px;">Species</h3>
       <p style="margin: 0 0 4px;"><strong>Name:</strong> {{ species.name }}</p>

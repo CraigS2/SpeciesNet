@@ -11,29 +11,31 @@ class ConfirmPendingActionForm(BasePendingActionResponseForm):
 
 class CaresClarificationResponseForm(BasePendingActionResponseForm):
     """
-    Response form for a cares_status_change action where the registration status
-    is PENDING — i.e. the approver needs clarification and/or a better verification
-    photo from the aquarist before the registration can move forward.
+    Response to a "needs clarification" (Pending) CARES status email: the aquarist
+    edits Species Source in place and/or uploads a replacement verification photo.
+    Nothing else on the registration is editable from the link.
     """
-    response_text = forms.CharField(
-        label='Additional information',
-        required=False,
-        widget=forms.Textarea(attrs={'rows': 4, 'cols': 80}),
+    species_source = forms.CharField(
+        label='Species Source',
+        widget=forms.Textarea(attrs={'rows': 5, 'class': 'form-control'}),
     )
     updated_photo = forms.ImageField(
-        label='Updated verification photo',
+        label='New photo',
         required=False,
+        widget=forms.ClearableFileInput(attrs={'class': 'form-control'}),
     )
+
+    def __init__(self, *args, current_source='', **kwargs):
+        super().__init__(*args, **kwargs)
+        self.current_source = (current_source or '').strip()
+        self.fields['species_source'].initial = current_source
 
     def clean(self):
         cleaned_data = super().clean()
-        response_text = (cleaned_data.get('response_text') or '').strip()
-        updated_photo = cleaned_data.get('updated_photo')
-        if not response_text and not updated_photo:
-            raise forms.ValidationError(
-                'Please provide additional information and/or an updated verification photo.'
-            )
-        cleaned_data['response_text'] = response_text
+        species_source = (cleaned_data.get('species_source') or '').strip()
+        if 'species_source' in cleaned_data and species_source == self.current_source and not cleaned_data.get('updated_photo'):
+            raise forms.ValidationError('Please update your Species Source or upload a new photo.')
+        cleaned_data['species_source'] = species_source
         return cleaned_data
 
 

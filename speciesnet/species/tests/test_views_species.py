@@ -372,6 +372,18 @@ class SpeciesDeleteViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Species.objects.filter(id=species_id).exists())
 
+    def test_delete_species_blocked_message_names_species_instances(self):
+        """The blocked message lists the speciesInstance ids, previously kept ones included"""
+        former = SpeciesInstance.objects.create(
+            name='Former Instance', user=self.regular_user, species=self.protected_species, currently_keep=False)
+        first = SpeciesInstance.objects.filter(species=self.protected_species).order_by('id').first()
+        self.client.login(email='staff@test.com', password='testpass123')
+        response = self.client.post(reverse('deleteSpecies', args=[self.protected_species.id]), follow=True)
+        self.assertIn(
+            f'Protected Species has 2 aquarist entries and cannot be deleted '
+            f'(currently used by speciesInstances {first.id}, {former.id}).',
+            [str(m) for m in response.context['messages']])
+
     def test_delete_species_with_instances_blocked_for_admin(self):
         """Test that admin also cannot delete species with instances"""
         # NOTE: This test will FAIL unless asn_utils.py is updated

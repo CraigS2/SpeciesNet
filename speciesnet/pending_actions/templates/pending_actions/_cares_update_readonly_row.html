@@ -1,0 +1,16 @@
+{# Self-service pages: a registration listed for information only (Open, Pending, Resubmitted, recent Declined) #}
+{% with reg=row.registration %}
+<tr class="cares-readonly-row table-light text-muted">
+    <td class="text-center">&ndash;</td>
+    <td>
+        <em>{% if reg.species %}{{ reg.species.name }}{% else %}{{ reg.name }}{% endif %}</em>
+        <span class="badge bg-secondary ms-1">{{ reg.get_status_display }}</span>
+    </td>
+    <td>{% if reg.species %}{{ reg.species.get_cares_classification_display }}{% endif %}</td>
+    <td>{{ reg.date_requested|date:"Y-m-d" }}</td>
+    <td>{% if reg.last_report_date %}{{ reg.last_report_date|date:"Y-m-d" }}{% else %}Never{% endif %}</td>
+    <td class="text-center">{{ reg.species_has_spawned|yesno:"Yes,No" }}</td>
+    <td class="text-center">{{ reg.young_available|yesno:"Yes,No" }}</td>
+    <td class="small">{% if reg.status == 'DECL' %}Not approved{% else %}Can be updated once approved{% endif %}</td>
+</tr>
+{% endwith %}

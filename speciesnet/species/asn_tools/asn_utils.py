@@ -14,6 +14,24 @@ from species.asn_tools.text_normalize import normalize_species_text
 
 logger = logging.getLogger(__name__)
 
+# export_csv_filename
+
+def export_csv_filename (base_name: str) -> str:
+    """
+    Archive-friendly CSV export filename: '<YYYYMMDD>_<site>_<base_name>.csv',
+    e.g. '20261108_asn_species_export.csv'. Site prefix comes from SITE_ID
+    (1 = asn, 2 = cso) so exports from both sites sort and stay distinct in
+    one backup folder. Date is today in settings.TIME_ZONE.
+    """
+    site_prefix = 'cso' if getattr(settings, 'SITE_ID', 1) == 2 else 'asn'
+    date_stamp = timezone.localdate().strftime('%Y%m%d')
+    return f'{date_stamp}_{site_prefix}_{base_name}.csv'
+
+
+def export_content_disposition (base_name: str) -> str:
+    """Content-Disposition header value for an export_csv_filename download."""
+    return f'attachment; filename="{export_csv_filename(base_name)}"'
+
 # user_can_edit | user_is_admin
 
 def user_is_admin (cur_user: User):
@@ -54,16 +72,61 @@ def user_can_edit_a (cur_user: User, aquarist: User):
     return userCanEdit
 
 def user_can_edit_s (cur_user: User, species: Species):
+    # Direct save to Species. Site 2: staff and is_admin only - Species Admins
+    # save drafts for review instead (Species Edit Drafts P-4, user_can_draft_species).
     created_date = species.created.date()
     today_date = datetime.today().date()
     userCanEdit = False
     if cur_user.is_authenticated:
-        if cur_user.is_staff or cur_user.is_admin or cur_user.is_species_admin: 
+        if cur_user.is_staff or cur_user.is_admin:
+            userCanEdit = True
+        elif getattr(settings, 'SITE_ID', 1) == 2:
+            userCanEdit = False
+        elif cur_user.is_species_admin:
             userCanEdit = True
         elif created_date == today_date:
             if species.created_by == cur_user:
                 userCanEdit = True                   # Allow non-admin creator to edit species on same day of creation
     return userCanEdit
+
+def species_admin_families (cur_user: User):
+    """
+    CARES family codes a Species Admin may draft species edits in: the
+    specialty of every CaresApprover record for the user (one user can hold
+    several). UDF is the Undefined family only, not a catch-all here.
+    """
+    if not cur_user.is_authenticated:
+        return set()
+    return set(CaresApprover.objects.filter(approver=cur_user).values_list('specialty', flat=True))
+
+def user_can_publish_species (cur_user: User):
+    """Create/save Species directly with no species to check against (e.g. Add Species). Mirrors user_can_edit_s."""
+    if not cur_user.is_authenticated:
+        return False
+    if cur_user.is_staff or cur_user.is_admin:
+        return True
+    return cur_user.is_species_admin and getattr(settings, 'SITE_ID', 1) != 2
+
+def user_can_draft_species (cur_user: User, family=None):
+    """
+    Site 2 Species Admin: may save a species draft for review in *family*
+    (any of their families when family is None). Staff and is_admin publish
+    directly and never draft, even if they also have is_species_admin.
+    """
+    if getattr(settings, 'SITE_ID', 1) != 2 or not cur_user.is_authenticated or not cur_user.is_species_admin:
+        return False
+    if cur_user.is_staff or cur_user.is_admin:
+        return False
+    families = species_admin_families(cur_user)
+    return bool(families) if family is None else family in families
+
+def user_can_review_species_drafts (cur_user: User):
+    """Approve/reject species drafts: the species import review rule (staff or is_admin, not the API account)."""
+    return user_can_review_species_import(cur_user)
+
+def user_can_manage_species_extras (cur_user: User, species: Species):
+    """Collection locations: anyone who can edit the species, plus Site 2 Species Admins for their families."""
+    return user_can_edit_s(cur_user, species) or user_can_draft_species(cur_user, species.cares_family)
 
 def user_can_edit_si (cur_user: User, speciesInstance: SpeciesInstance):
     userCanEdit = False
@@ -93,15 +156,13 @@ def user_can_edit_sc (cur_user: User, speciesComment: SpeciesComment):
     return userCanEdit
 
 def user_can_edit_sml (cur_user: User, speciesMaintenanceLog: SpeciesMaintenanceLog):
-    speciesInstances = speciesMaintenanceLog.speciesInstances
     userCanEdit = False
     if cur_user.is_authenticated:
         if cur_user.is_staff:
             userCanEdit = True       
         else:
-            for speciesInstance in speciesInstances.all():
-                if speciesInstance.user == cur_user:
-                    userCanEdit = True;                   # allow all contributors to edit/delete
+            # allow all contributors to edit/delete
+            userCanEdit = speciesMaintenanceLog.speciesInstances.filter(user=cur_user).exists()
     return userCanEdit
 
 def user_can_edit_club (cur_user: User, club: AquaristClub):
@@ -111,18 +172,11 @@ def user_can_edit_club (cur_user: User, club: AquaristClub):
             userCanEdit = True
         else:
             print ('user_can_edit_club: seeing if member exists')
-            try:
-                member = AquaristClubMember.objects.get(user=cur_user, club=club) 
-                if (member.is_club_admin or member.is_cares_admin):
-                    userCanEdit = True
-                    print ('Club Member is club admin: ' + cur_user.username)
-            except ObjectDoesNotExist:
-                pass # user is not a member 
-                print ('Club Member not found: ' + cur_user.username + ' can join')
-            except MultipleObjectsReturned:
-                error_msg = "Club Members: duplicate members found!"
-                print ('Error multiple objects found AquaristClubMember: ' + cur_user.username)
-                logger.error('Club edit check: multiple entries found for %s', cur_user.username)
+            # filter, not get: a duplicate membership row must not take admin rights away
+            if AquaristClubMember.objects.filter(user=cur_user, club=club).filter(
+                    Q(is_club_admin=True) | Q(is_cares_admin=True)).exists():
+                userCanEdit = True
+                print ('Club Member is club admin: ' + cur_user.username)
     return userCanEdit
 
 
@@ -151,34 +205,29 @@ def user_can_edit_cares_reg (cur_user: User, caresReg: CaresRegistration):
         ).exists()
     return False
 
+def _log_duplicate_club_members(cur_user, club):
+    if AquaristClubMember.objects.filter(user=cur_user, club=club).count() > 1:
+        logger.error('Club member check: multiple entries found for %s in club %s', cur_user.username, club.id)
+
 def user_is_club_member (cur_user: User, club: AquaristClub):
+    # filter, not get: a duplicate membership row must not turn a member into a non-member
+    # (that brought the Join button back and created more duplicates)
     user_is_member = False
     if cur_user.is_authenticated:    
-        try:
-            member = AquaristClubMember.objects.get(user=cur_user, club=club, membership_approved=True) 
-            user_is_member = True
+        user_is_member = AquaristClubMember.objects.filter(user=cur_user, club=club, membership_approved=True).exists()
+        if user_is_member:
             print ('Club Member found: ' + cur_user.username)
-        except ObjectDoesNotExist:
-            pass # user is not a member 
-        except MultipleObjectsReturned:
-            error_msg = "Club Members: duplicate members found!"
-            print ('Error multiple objects found AquaristClubMember: ' + cur_user.username)
-            logger.error('Club member check: multiple entries found for %s', cur_user.username)
+            _log_duplicate_club_members(cur_user, club)
     return user_is_member
 
 def user_is_pending_club_member (cur_user: User, club: AquaristClub):
+    # pending only when no approved row exists, so a member never also shows as pending
     user_is_pending = False
     if cur_user.is_authenticated:    
-        try:
-            member = AquaristClubMember.objects.get(user=cur_user, club=club, membership_approved=False) 
-            user_is_pending = True
-            print ('Club Member found: ' + cur_user.username)
-        except ObjectDoesNotExist:
-            pass # user is not a pending member 
-        except MultipleObjectsReturned:
-            error_msg = "Club Members: duplicate members found!"
-            print ('Error multiple objects found AquaristClubMember: ' + cur_user.username)
-            logger.error('Club member check: multiple entries found for %s', cur_user.username)
+        members = AquaristClubMember.objects.filter(user=cur_user, club=club)
+        user_is_pending = members.filter(membership_approved=False).exists() and not members.filter(membership_approved=True).exists()
+        if user_is_pending:
+            print ('Pending Club Member found: ' + cur_user.username)
     return user_is_pending
 
 

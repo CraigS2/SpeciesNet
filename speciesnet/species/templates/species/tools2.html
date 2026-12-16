@@ -11,6 +11,8 @@
         <p><a href="{% url 'exportSpeciesCollectionLocations' %}">Export Species Collection Locations to CSV</a></p>
         <p><a href="{% url 'exportSpeciesInstances' %}">Export Aquarist Species to CSV</a></p>
         <p><a href="{% url 'exportCaresRegistrations'%}">Export CARES Registrations to CSV</a></p>
+        <p><a href="{% url 'exportSpeciesFeedback' %}">Export Species Feedback to CSV</a></p>
+        <p><a href="{% url 'exportBapSubmissions' %}">Export BAP Submissions to CSV</a></p>
     </div>
     <div>
         <h3>Import Tools</h3>
@@ -25,6 +27,9 @@
     <div>
         <h3>Species Tools</h3>
         <p><a href="{% url 'createSpecies'%}">Add Species</a></p>
+        {% if is_cares_site %}
+            <p><a href="{% url 'speciesDrafts' %}">Review Species Drafts from Species Admins</a></p>
+        {% endif %}
         <p><a href="{% url 'speciesProfilesWithPhotos' %}">View all Species with Photos</a></p>
         <p><a href="{% url 'speciesWithManageCollectionLocations' %}">View Species with Managed Collection Locations</a></p>        
         <p><a href="{% url 'speciesFeedbackTools' %}">Review Species Feedback Submissions</a></p>  
@@ -48,6 +53,10 @@
         <p><a href="{% url 'speciesInstancesWithPhotos' %}">View all Aquarist Species with Photos</a></p>
         <p><a href="{% url 'speciesInstancesWithLabels' %}">View all Aquarist Species with Labels</a></p>
         <p><a href="{% url 'caresRegistrationsFromAsn' %}">View all Aquarist Species CARES Registrations</a></p>
+        {% if not is_cares_site %}
+            <p><a href="{% url 'speciesInstanceUpdates' %}">Aquarist Species Pending Updates</a></p>
+            <p><a href="{% url 'speciesInstanceUpdateCampaign' %}">Aquarist Species Updates: Bulk email to Aquarists</a></p>
+        {% endif %}
     </div>
     <div>
         <h3>Aquarist Maintenance Log Tools</h3>
@@ -55,27 +64,34 @@
     </div> 
     <div>
         <h3>Page View Tools</h3>
-        <p><a href="{% url 'pageviewsTopRanking' %}">Page View counts for Species, Aquarist Species, and more ...</a></p>   
+        <p><a href="{% url 'pageviewsTopRanking' %}">Page View counts for Species, Aquarist Species, and more (export, quarterly close-out) ...</a></p>   
     </div>     
     <div>
         <h3>CARES Registration Tools</h3>
         <p><a href="{% url 'exportCaresRegistrations'%}">Export CARES Registrations to CSV</a></p>
         <p><a href="{% url 'importCaresRegistrations'%}">Import ASN CARES Registrations from CSV</a></p>
         <p><a href="{% url 'importCaresLegacyRegistrations'%}">Import CARES Legacy Registrations from CSV</a></p>        
+        {% if is_cares_site %}
+            <p><a href="{% url 'caresRegistrationUpdates'%}">CARES Registration Pending Updates</a></p>  
+            <p><a href="{% url 'caresUpdateCampaignIndividual'%}">CARES Registration Updates: Bulk email to Individuals</a></p>
+            <p><a href="{% url 'caresUpdateCampaignLiaison'%}">CARES Registration Updates: Bulk email to Club Liaisons</a></p>
+            <p><a href="{% url 'registrationLookup'%}">Check CARES Registrations (Registration Lookup)</a></p>
+        {% endif %}
     </div>    
     <div>
         <h3>Scheduled Task Tools</h3>
         <p><a href="{% url 'flushPendingActionEmails'%}">Flush Queued Pending Action Emails</a></p>   
     </div>   
-
-    <div>
-        <h3>Raffle Tools</h3>
-        <p><a href="{% url 'raffle_enter' %}">Species Raffle Entry Form</a></p>
-        <p><a href="{% url 'raffle_dashboard' %}">Species Raffle Dashboard</a></p>
-        <p><a href="{% url 'raffle_upload_species' %}">Upload Raffle Species List</a></p>
-        <p><a href="{% url 'raffle_export_entries' %}">Export Raffle Results</a></p>
-        <p><a href="https://wheelofnames.com/" target="_blank" rel="noopener noreferrer">Wheel of Names (external site)</a></p>
-    </div>    
+    {% if not is_cares_site %}
+        <div>
+            <h3>Raffle Tools</h3>
+            <p><a href="{% url 'raffle_enter' %}">Species Raffle Entry Form</a></p>
+            <p><a href="{% url 'raffle_dashboard' %}">Species Raffle Dashboard</a></p>
+            <p><a href="{% url 'raffle_upload_species' %}">Upload Raffle Species List</a></p>
+            <p><a href="{% url 'raffle_export_entries' %}">Export Raffle Results</a></p>
+            <p><a href="https://wheelofnames.com/" target="_blank" rel="noopener noreferrer">Wheel of Names (external site)</a></p>
+        </div>
+    {% endif %}
     <div>
         <h3>Danger Will Robinson</h3>
         <p><a href="{% url 'dirtyDeed' %}">Do the Dirty Deed - Temporary Hacks to tweak DB - DO NOT USE UNLESS YOU KNOW EXACTLY WHAT IT WILL DO</a></p>  

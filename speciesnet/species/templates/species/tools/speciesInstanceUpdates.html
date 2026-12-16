@@ -1,0 +1,144 @@
+{% extends 'main.html' %}
+{% block content %}
+<div class="container-fluid mt-4 px-4">
+    <h3>Aquarist Species Updates: Overview</h3>
+    <p class="text-muted mb-2">
+        Aquarists with a currently kept species not updated in the last {{ review_days }} days. An aquarist is asked at most once
+        every {{ review_days }} days. A species is marked no longer kept once {{ expire_after_requests }} requests have gone unanswered,
+        {{ request_grace_days }} days after the newest one. Any save of the species restarts the count.
+    </p>
+    <p class="mb-3">
+        {% for band, label, count in band_counts %}
+        <a href="?band={{ band }}" class="badge rounded-pill text-decoration-none me-1
+            {% if band == 'expiring' %}bg-danger{% elif band == 'ready' %}bg-success{% elif band == 'asked' %}bg-info text-dark{% else %}bg-secondary{% endif %}">
+            {{ label }}: {{ count }}
+        </a>
+        {% endfor %}
+    </p>
+
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <div class="col-auto">
+            <label for="band" class="form-label">Band</label>
+            <select name="band" id="band" class="form-select">
+                <option value="">All</option>
+                {% for band, label in band_labels.items %}
+                <option value="{{ band }}" {% if band == selected_band %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <label for="q" class="form-label">Search</label>
+            <input type="text" name="q" id="q" class="form-control" value="{{ query_text }}" placeholder="Aquarist, username or email">
+        </div>
+        <div class="col-auto">
+            <label for="sort" class="form-label">Sort</label>
+            <select name="sort" id="sort" class="form-select">
+                {% for key, label in sort_options %}
+                <option value="{{ key }}" {% if key == sort %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-outline-secondary">Apply</button>
+            {% if selected_band or query_text or sort != 'oldest' %}
+            <a href="{% url 'speciesInstanceUpdates' %}" class="btn btn-link">Clear</a>
+            {% endif %}
+        </div>
+    </form>
+
+    <form method="get" action="{% url 'speciesInstanceUpdateCampaign' %}" id="selection-form">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <button type="submit" class="btn btn-primary btn-sm" id="ask-aquarists" disabled>
+                Ask selected aquarists (<span id="aquarist-count">0</span>)
+            </button>
+            <span class="text-muted small">Opens the usual preview; nothing is sent until you confirm there.
+                Only aquarists who can be asked now have a checkbox. Each email covers all of the aquarist's kept species.</span>
+            <span class="ms-auto">{{ row_count }} aquarist(s)</span>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-sm table-striped table-hover align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th><input type="checkbox" class="form-check-input" id="select-page" aria-label="Select everyone on this page who can be asked"></th>
+                        <th>Aquarist</th>
+                        <th>Email</th>
+                        <th class="text-end">Kept</th>
+                        <th class="text-end">Due</th>
+                        <th>Oldest update</th>
+                        <th class="text-end">Days</th>
+                        <th>Status</th>
+                        <th>Last update request</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in page_obj %}
+                    <tr>
+                        <td>{% if row.can_ask %}<input type="checkbox" class="form-check-input ask-box" name="email" value="{{ row.email_key }}" aria-label="Ask {{ row.aquarist_name }}">{% endif %}</td>
+                        <td><a href="{% url 'aquarist' row.user.id %}">{{ row.aquarist_name }}</a> <span class="text-muted small">{{ row.user.username }}</span></td>
+                        <td>
+                            {% if row.email_key %}{{ row.user.email }}{% else %}<span class="text-danger">No email</span>{% endif %}
+                            {% if row.user.is_proxy %}<span class="badge bg-secondary">Proxy</span>{% endif %}
+                            {% if not row.user.is_active %}<span class="badge bg-secondary">Inactive</span>{% endif %}
+                            {% if row.user.is_email_blocked %}<span class="badge bg-secondary">Blocked</span>{% endif %}
+                        </td>
+                        <td class="text-end">{{ row.kept_count }}</td>
+                        <td class="text-end">{{ row.due_count }}</td>
+                        <td>{{ row.oldest_update|date:"Y-m-d" }}</td>
+                        <td class="text-end">{{ row.days_since_update }}</td>
+                        <td>
+                            <span class="badge {% if row.band == 'expiring' %}bg-danger{% elif row.band == 'ready' %}bg-success{% elif row.band == 'asked' %}bg-info text-dark{% else %}bg-secondary{% endif %}">{{ row.band_label }}</span>
+                            {% if row.expires_on %}{{ row.expiring_count }} species expire {{ row.expires_on|date:"Y-m-d" }}
+                            {% elif row.band == 'cannot_email' %}{{ row.skip_reason }}
+                            {% elif row.unanswered_requests %}{{ row.unanswered_requests }} of {{ expire_after_requests }} requests unanswered{% endif %}
+                        </td>
+                        <td>
+                            {% if row.last_request %}
+                            {{ row.last_request.created_at|date:"Y-m-d" }}: {{ row.last_request_status }}
+                            {% else %}<span class="text-muted">Never asked</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9" class="text-muted">No aquarists match.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </form>
+
+    {% if page_obj.has_other_pages %}
+    <nav aria-label="Page navigation">
+        <ul class="pagination justify-content-center">
+            {% if page_obj.has_previous %}
+            <li class="page-item"><a class="page-link" href="?{{ filter_query }}{% if filter_query %}&amp;{% endif %}page={{ page_obj.previous_page_number }}">&laquo;</a></li>
+            {% endif %}
+            <li class="page-item disabled"><span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span></li>
+            {% if page_obj.has_next %}
+            <li class="page-item"><a class="page-link" href="?{{ filter_query }}{% if filter_query %}&amp;{% endif %}page={{ page_obj.next_page_number }}">&raquo;</a></li>
+            {% endif %}
+        </ul>
+    </nav>
+    {% endif %}
+</div>
+
+<script>
+(function () {
+    const form = document.getElementById('selection-form');
+    const boxes = [...form.querySelectorAll('.ask-box')];
+    const selectPage = document.getElementById('select-page');
+    function refresh() {
+        const count = boxes.filter(box => box.checked).length;
+        document.getElementById('aquarist-count').textContent = count;
+        document.getElementById('ask-aquarists').disabled = count === 0;
+        selectPage.checked = boxes.length > 0 && count === boxes.length;
+    }
+    selectPage.addEventListener('change', function () {
+        boxes.forEach(box => { box.checked = selectPage.checked; });
+        refresh();
+    });
+    boxes.forEach(box => box.addEventListener('change', refresh));
+    window.addEventListener('pageshow', refresh);
+    refresh();
+})();
+</script>
+{% endblock content %}

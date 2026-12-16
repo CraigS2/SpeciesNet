@@ -4,7 +4,10 @@
         <h3 style="margin-bottom: 1rem;">CARES Registration Update: {{ escaped_species_name|safe }}</h3>
         <div style="line-height: 1.5;">{{ escaped_body|safe }}</div>
         {% if confirm_url %}
-        <p style="margin-top: 1rem;"><a href="{{ confirm_url }}">Review this update</a></p>
+        <p style="margin-top: 1rem;"><a href="{{ confirm_url }}" style="display: inline-block; padding: 8px 16px; background: #198754; color: #ffffff; text-decoration: none; border-radius: 4px;">Update my registration</a></p>
+        <p style="margin-top: 0.5rem;">Or copy this link into your browser: {{ confirm_url }}</p>
+        <p style="color: #6c757d;">Please use the link above to send your update. Replying to this email will not update your registration.
+            The link works for {{ link_days }} days.</p>
         {% endif %}
         <p style="margin-top: 1.5rem; color: #6c757d;">This message was sent from CARES Species registration tools.</p>
     </body>

@@ -489,6 +489,19 @@ TARGET_API_URL = os.environ.get('TARGET_API_URL', 'http://localhost:8001')
 
 ADMIN_EMAIL = os.environ.get('ADMIN_EMAIL', '')
 
+### CARES Registration periodic review (Site 2) ###
+# Days are counted from the registration's review anchor: last_report_date, else date_requested.
+CARES_REG_REVIEW_DAYS = int(os.environ.get('CARES_REG_REVIEW_DAYS', '180'))    # due for review: campaigns email about it
+CARES_REG_EXPIRE_DAYS = int(os.environ.get('CARES_REG_EXPIRE_DAYS', '365'))   # Approved and unconfirmed this long -> Expired
+CARES_REG_CLOSE_DAYS = int(os.environ.get('CARES_REG_CLOSE_DAYS', '180'))     # Expired this long -> Closed
+CARES_PENDING_RESPONSE_LINK_DAYS = int(os.environ.get('CARES_PENDING_RESPONSE_LINK_DAYS', '30'))   # "needs clarification" email link lifetime
+CARES_SELF_REQUEST_THROTTLE_MINUTES = int(os.environ.get('CARES_SELF_REQUEST_THROTTLE_MINUTES', '60'))   # Registration Lookup: one email per address (and kind) per this long
+CARES_SELF_REQUEST_DECLINED_DAYS = int(os.environ.get('CARES_SELF_REQUEST_DECLINED_DAYS', '90'))         # Registration Lookup: Declined registrations listed this long
+
+### Aquarist Species periodic review (Site 1) ###
+# Days are counted from SpeciesInstance.lastUpdated. Expiry is by unanswered requests, not a second setting.
+SPECIES_INSTANCE_REVIEW_DAYS = int(os.environ.get('SPECIES_INSTANCE_REVIEW_DAYS', '180'))   # due for review: campaigns email about it
+
 ### ASN Partner Species API (site-wide, read-only - see               ###
 ### "ASN Partner Species API — Requirements.md"). Not to be confused   ###
 ### with the per-club auction.fish API key encryption below, which is  ###

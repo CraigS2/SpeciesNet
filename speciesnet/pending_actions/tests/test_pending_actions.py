@@ -74,7 +74,7 @@ class PendingActionTests(TestCase):
         send_action_email(action.id)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].subject, 'Status Update')
-        self.assertIn('Review this update', mail.outbox[0].body)
+        self.assertNotIn('Update my registration', mail.outbox[0].body)    # informational: no link
 
     def test_confirmation_post_marks_action_completed_and_rejects_replay(self):
         action, token = create_pending_action(

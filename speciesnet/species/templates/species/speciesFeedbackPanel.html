@@ -1,0 +1,120 @@
+{% comment %}
+Open (unarchived) Species Feedback for the species' editors.
+context = {open_feedback, feedback_panel}
+  feedback_panel 'modal' (species pages) or 'side' (edit pages: a side panel that
+  leaves the form usable, so text can be copied and pasted without closing it).
+Show it only to users who can edit the species (they may archive; see user_can_archive_feedback).
+Include it outside any <form>: each item has its own Archive form.
+{% endcomment %}
+{% if open_feedback %}
+<button type="button" class="btn btn-warning btn-sm" data-bs-toggle="{% if feedback_panel == 'side' %}offcanvas{% else %}modal{% endif %}" data-bs-target="#speciesFeedbackPanel">
+    <i class="bi bi-chat-left-text"></i> Open Feedback (<span class="js-feedback-count">{{ open_feedback|length }}</span>)
+</button>
+
+{% if feedback_panel == 'side' %}
+<div class="offcanvas offcanvas-end" style="--bs-offcanvas-width: 480px;" data-bs-scroll="true" data-bs-backdrop="false" tabindex="-1" id="speciesFeedbackPanel" aria-labelledby="speciesFeedbackPanelLabel">
+    <div class="offcanvas-header border-bottom">
+        <h5 class="offcanvas-title" id="speciesFeedbackPanelLabel">Open Species Feedback (<span class="js-feedback-count">{{ open_feedback|length }}</span>)</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+    </div>
+    <div class="offcanvas-body">
+        {% include 'species/speciesFeedbackPanelItems.html' %}
+    </div>
+</div>
+{% else %}
+<div class="modal fade" id="speciesFeedbackPanel" tabindex="-1" aria-labelledby="speciesFeedbackPanelLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="speciesFeedbackPanelLabel">Open Species Feedback (<span class="js-feedback-count">{{ open_feedback|length }}</span>)</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                {% include 'species/speciesFeedbackPanelItems.html' %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<script>
+(function () {
+    const panel = document.getElementById('speciesFeedbackPanel');
+    if (!panel) return;
+
+    function flash(button, html) {
+        const original = button.dataset.label || (button.dataset.label = button.innerHTML);
+        button.innerHTML = html;
+        setTimeout(function () { button.innerHTML = original; }, 1500);
+    }
+
+    // Clipboard API needs HTTPS (or localhost); otherwise copy through a temporary
+    // textarea kept inside the panel so the modal's focus trap allows selecting it.
+    function fallbackCopy(text, button) {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'absolute';
+        area.style.left = '-9999px';
+        panel.appendChild(area);
+        area.select();
+        let copied = false;
+        try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+        area.remove();
+        flash(button, copied ? '<i class="bi bi-check"></i> Copied' : 'Select the text and press Ctrl+C');
+    }
+
+    function copyText(text, button) {
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(
+                function () { flash(button, '<i class="bi bi-check"></i> Copied'); },
+                function () { fallbackCopy(text, button); }
+            );
+        } else {
+            fallbackCopy(text, button);
+        }
+    }
+
+    panel.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-feedback-copy]');
+        if (!button) return;
+        if (button.dataset.feedbackCopy === 'all') {
+            const items = Array.from(panel.querySelectorAll('[data-feedback-item]'));
+            copyText(items.map(function (item) {
+                return item.querySelector('[data-feedback-heading]').textContent.trim() + '\n' +
+                       item.querySelector('[data-feedback-text]').textContent;
+            }).join('\n\n'), button);
+        } else {
+            copyText(button.closest('[data-feedback-item]').querySelector('[data-feedback-text]').textContent, button);
+        }
+    });
+
+    // Archive in place, so unsaved edits on an edit page are kept.
+    panel.addEventListener('submit', function (event) {
+        const form = event.target.closest('[data-feedback-archive]');
+        if (!form) return;
+        event.preventDefault();
+        const button = form.querySelector('button');
+        button.disabled = true;
+        fetch(form.action, {method: 'POST', body: new FormData(form), headers: {'X-Requested-With': 'XMLHttpRequest'}})
+            .then(function (response) {
+                if (!response.ok) throw new Error(response.status);
+                form.closest('[data-feedback-item]').remove();
+                const remaining = panel.querySelectorAll('[data-feedback-item]').length;
+                document.querySelectorAll('.js-feedback-count').forEach(function (el) { el.textContent = remaining; });
+                if (!remaining) {
+                    panel.querySelector('[data-feedback-empty]').hidden = false;
+                    panel.querySelector('[data-feedback-copy="all"]').hidden = true;
+                }
+            })
+            .catch(function () {
+                button.disabled = false;
+                flash(button, 'Archive failed');
+            });
+    });
+})();
+</script>
+{% endif %}

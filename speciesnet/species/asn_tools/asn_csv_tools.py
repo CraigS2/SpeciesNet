@@ -1,5 +1,5 @@
-from species.models import Species, SpeciesInstance, AquaristClub, AquaristClubMember, BapGenus
-from species.models import ImportArchive, SpeciesImportStaging, SpeciesReferenceLink, User, SpeciesCollectionLocation
+from species.models import Species, SpeciesInstance, AquaristClub, AquaristClubMember, BapGenus, BapSubmission
+from species.models import ImportArchive, SpeciesImportStaging, SpeciesReferenceLink, User, SpeciesCollectionLocation, SpeciesFeedback
 from species.forms import SpeciesForm, SpeciesInstanceForm, CaresRegistration
 
 from django.db import transaction, IntegrityError
@@ -23,7 +23,7 @@ from django.core.exceptions import ObjectDoesNotExist, MultipleObjectsReturned, 
 from django.core.validators import URLValidator
 from django.conf import settings
 from species.asn_tools.asn_cares_tools import get_matching_cares_approver
-from species.asn_tools.asn_utils import find_species_by_name
+from species.asn_tools.asn_utils import find_species_by_name, export_content_disposition
 from species.asn_tools.text_normalize import normalize_species_text
 from species.services.email_services import send_new_registration_notification
 
@@ -48,13 +48,6 @@ def _normalize_email(email: str) -> str:
 
 # Required CSV columns – rows missing these will be skipped with an error
 SPECIES_IMPORT_REQUIRED_FIELDS = ['name', 'category', 'global_region']
-
-# Default values applied when an optional enum cell is blank
-SPECIES_IMPORT_ENUM_DEFAULTS = {
-    'cares_family':         Species.CaresFamily.UNDEFINED,
-    'iucn_red_list':        Species.IucnRedList.UNDEFINED,
-    'cares_classification': Species.CaresStatus.NOT_CARES_SPECIES,
-}
 
 # Fields that are always overwritten on UPDATE (high-trust authoritative data)
 SPECIES_ALWAYS_UPDATE_FIELDS = [
@@ -85,11 +78,40 @@ SPECIES_TRACKED_FIELDS = (
     + SPECIES_NEVER_UPDATE_FIELDS
 )
 
+# CARES/IUCN properties. Usually kept in step by the REST sync rather than a
+# CSV, so a blank or missing cell is never a proposed change - only a value
+# actually given in the CSV is staged (and ticked for review by default).
+SPECIES_CARES_FIELDS = [
+    'cares_family',
+    'cares_classification',
+    'cares_assessment_date',
+    'iucn_red_list',
+    'iucn_assessment_date',
+]
+
+# Free-text fields the reviewer edits as final text; every other changed
+# field gets an accept checkbox on the CSV review screen.
+SPECIES_REVIEW_TEXT_FIELDS = ['description', 'local_distribution']
+
+
+def _default_accept(field: str, old_val, new_val) -> bool:
+    """
+    Initial state of a CSV review checkbox - mirrors the old commit rules, so
+    bulk approve still does what it always did: ALWAYS fields (CARES/IUCN
+    included) are accepted, IF_EMPTY fields only when the current value is
+    blank, and a blank CSV cell never replaces an existing value.
+    """
+    if not new_val:
+        return False
+    if field in SPECIES_UPDATE_IF_EMPTY_FIELDS:
+        return not old_val
+    return field in SPECIES_ALWAYS_UPDATE_FIELDS
+
 # Import Species List
 # iterate through csv rows add only valid and non-duplicate species to DB
 
 def import_csv_species (import_archive: ImportArchive, current_user: User):
-    with open(import_archive.import_csv_file.path,'r', encoding="utf-8") as import_file:
+    with open(import_archive.import_csv_file.path,'r', encoding="utf-8-sig") as import_file:
 
         # create results csv file
         csv_report_buffer = StringIO()
@@ -154,7 +176,7 @@ def import_csv_species (import_archive: ImportArchive, current_user: User):
 # NOTE: users can have multiple instances of the same species assuming they vary in collection point or genetic traits
 
 def import_csv_speciesInstances (import_archive: ImportArchive, current_user: User):
-    with open(import_archive.import_csv_file.path,'r', encoding="utf-8") as import_file:
+    with open(import_archive.import_csv_file.path,'r', encoding="utf-8-sig") as import_file:
 
         # create results csv file
         csv_report_buffer = StringIO()
@@ -225,7 +247,7 @@ def import_csv_speciesInstances (import_archive: ImportArchive, current_user: Us
 # iterate through csv rows check if club exists, and create if it does not yet exist in the db. 
 
 def import_csv_aquarist_clubs (import_archive: ImportArchive, current_user: User, aquarist_club: AquaristClub):
-    with open(import_archive.import_csv_file.path,'r', encoding="utf-8") as import_file:
+    with open(import_archive.import_csv_file.path,'r', encoding="utf-8-sig") as import_file:
 
         # create results csv file
         csv_report_buffer = StringIO()
@@ -294,7 +316,7 @@ def import_csv_aquarist_clubs (import_archive: ImportArchive, current_user: User
 # iterate through csv rows check if example species exists, and add or update BAP Genus entries. Supports club import/update workflow
 
 def import_csv_bap_genus (import_archive: ImportArchive, current_user: User, bap_club: AquaristClub):
-    with open(import_archive.import_csv_file.path,'r', encoding="utf-8") as import_file:
+    with open(import_archive.import_csv_file.path,'r', encoding="utf-8-sig") as import_file:
 
         # create results csv file
         csv_report_buffer = StringIO()
@@ -445,7 +467,7 @@ def import_csv_species_reference_links(import_archive: ImportArchive, current_us
     success_count = 0
     errors = []
 
-    with open(import_archive.import_csv_file.path, 'r', encoding='utf-8') as import_file:
+    with open(import_archive.import_csv_file.path, 'r', encoding='utf-8-sig') as import_file:
         for import_row in DictReader(import_file):
             row_count = row_count + 1
             raw_species_name = import_row.get('species', '')
@@ -568,10 +590,10 @@ def import_csv_species_reference_links(import_archive: ImportArchive, current_us
 #Export Species List, SpeciesInstances, Aquarists, Clubs, BAP
 
 def export_csv_bap_genus(bap_club: AquaristClub):
-    bapGenusSet = BapGenus.objects.filter(club=bap_club)
+    bapGenusSet = BapGenus.objects.filter(club=bap_club).select_related('club', 'example_species')
     response = HttpResponse (
         content_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="bap_genus_points_export.csv"'},
+        headers={"Content-Disposition": export_content_disposition('bap_genus_points_export')},
     )
     writer = csv.writer(response)
     writer.writerow(['club', 'name', 'points', 'category', 'global_region', 'example_species', 'example_species_description'])
@@ -588,7 +610,7 @@ def export_csv_aquarists():
     aquaristSet = User.objects.all()
     response = HttpResponse (
         content_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="asn_aquarists_export.csv"'},
+        headers={"Content-Disposition": export_content_disposition('aquarists_export')},
     )
     writer = csv.writer(response)
 
@@ -660,17 +682,11 @@ def sync_species_instance_counts() -> dict:
 def export_csv_species():
 
     sync_species_instance_counts() 
-    speciesSet = Species.objects.all()
+    speciesSet = Species.objects.select_related('created_by', 'last_edited_by')
     response = HttpResponse (
         content_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="asn_species_export.csv"'},
+        headers={"Content-Disposition": export_content_disposition('species_export')},
     )
-    site_id = getattr(settings, 'SITE_ID', 1)
-    if site_id == 2:
-        response = HttpResponse (
-            content_type="text/csv",
-            headers={"Content-Disposition": 'attachment; filename="cso_species_export.csv"'},
-        )        
 
     writer = csv.writer(response)
 
@@ -707,18 +723,18 @@ def export_csv_species():
     return response
 
 def export_csv_speciesInstances():
-    speciesInstances = SpeciesInstance.objects.all()
+    speciesInstances = SpeciesInstance.objects.select_related('user', 'species')
     response = HttpResponse (
         content_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="species_instance_export.csv"'},
+        headers={"Content-Disposition": export_content_disposition('aquarist_species_export')},
     )
     writer = csv.writer(response)
 
     writer.writerow([
        # id    user    name    species    unique_traits    genetic_traits    collection_point
         'id' ,'user', 'name', 'species', 'unique_traits', 'genetic_traits', 'collection_point', 
-       # acquired_from    year_acquired    aquarist_species_image aquarist_species_video_url 
-        'acquired_from', 'year_acquired', 'aquarist_species_image', 'aquarist_species_video_url', 
+       # year_acquired    aquarist_species_image aquarist_species_video_url 
+        'year_acquired', 'aquarist_species_image', 'aquarist_species_video_url', 
        # aquarist_notes    have_spawned    spawning_notes    have_reared_fry    fry_rearing_notes    young_available    young_available_image 
         'aquarist_notes', 'have_spawned', 'spawning_notes', 'have_reared_fry', 'fry_rearing_notes', 'young_available', 'young_available_image', 
        # currently_keep    enable_species_log    log_is_private    cares_registered    created    lastUpdated           
@@ -728,8 +744,8 @@ def export_csv_speciesInstances():
         writer.writerow([
             #  id     user              name     species     unique_traits     genetic_traits     collection_point
             si.id, si.user.username, si.name, si.species, si.unique_traits, si.genetic_traits, si.collection_point, 
-            #  acquired_from     year_acquired     aquarist_species_image     aquarist_species_video_url 
-            si.acquired_from, si.year_acquired, si.aquarist_species_image, si.aquarist_species_video_url, 
+            #  year_acquired     aquarist_species_image     aquarist_species_video_url 
+            si.year_acquired, si.aquarist_species_image, si.aquarist_species_video_url, 
             #  aquarist_notes     have_spawned     spawning_notes     have_reared_fry     fry_rearing_notes     young_available     young_available_image 
             si.aquarist_notes, si.have_spawned, si.spawning_notes, si.have_reared_fry, si.fry_rearing_notes, si.young_available, si.young_available_image,
             # currently_keep      enable_species_log     log_is_private     cares_registered     created     lastUpdated           
@@ -742,7 +758,7 @@ def export_csv_aquaristClubs():
     clubs = AquaristClub.objects.all()
     response = HttpResponse (
         content_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="aquarist_club_export.csv"'},
+        headers={"Content-Disposition": export_content_disposition('aquarist_club_export')},
     )
     writer = csv.writer(response)
 
@@ -766,11 +782,39 @@ def export_csv_aquaristClubs():
 
     return response
 
-def export_csv_aquaristClubMembers():
-    club_members = AquaristClubMember.objects.all()
+def export_csv_speciesFeedback():
+    feedbackSet = SpeciesFeedback.objects.select_related('species', 'user', 'reviewed_by').all()
     response = HttpResponse (
         content_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="aquarist_club_member_export.csv"'},
+        headers={"Content-Disposition": export_content_disposition('species_feedback_export')},
+    )
+    writer = csv.writer(response)
+
+    writer.writerow([
+       # id     name    species_id    species_name    user    email    comment
+        'id', 'name', 'species_id', 'species_name', 'user', 'email', 'comment',
+       # species_image    species_photo_credit    approved    reviewed_by    reviewed_at    created
+        'species_image', 'species_photo_credit', 'approved', 'reviewed_by', 'reviewed_at', 'created'
+        ])
+    for feedback in feedbackSet:
+        writer.writerow([
+            #    id           name           species_id           species_name
+            feedback.id, feedback.name, feedback.species_id, feedback.species.name,
+            #    user                                                      email           comment
+            feedback.user.username if feedback.user else '', feedback.email, feedback.comment,
+            #    species_image           species_photo_credit           approved
+            feedback.species_image, feedback.species_photo_credit, feedback.approved,
+            #    reviewed_by                                                             reviewed_at           created
+            feedback.reviewed_by.username if feedback.reviewed_by else '', feedback.reviewed_at, feedback.created
+        ])
+
+    return response
+
+def export_csv_aquaristClubMembers():
+    club_members = AquaristClubMember.objects.select_related('club', 'user')
+    response = HttpResponse (
+        content_type="text/csv",
+        headers={"Content-Disposition": export_content_disposition('aquarist_club_member_export')},
     )
     writer = csv.writer(response)
      
@@ -796,18 +840,19 @@ def export_csv_aquaristClubMembers():
 
 
 def export_csv_bap_submissions(club_id=None):
-    bap_submissions = BapSubmission.objects.all()
+    bap_submissions = BapSubmission.objects.select_related(
+        'aquarist', 'club', 'bap_year', 'species', 'speciesInstance').order_by('club__name', 'year', 'created')
     if club_id is not None:
         bap_submissions = bap_submissions.filter(club_id=club_id)
     response = HttpResponse (
         content_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="aquarist_club_member_export.csv"'},
+        headers={"Content-Disposition": export_content_disposition('bap_submissions_export')},
     )
 
     writer = csv.writer(response)
     writer.writerow([
-        # name   club    year   bap_year   species   speciesInstance
-        'name', 'club', 'year', 'bap_year', 'species', 'speciesInstance',
+        # name   aquarist    club    year   bap_year   species   speciesInstance
+        'name', 'aquarist', 'club', 'year', 'bap_year', 'species', 'speciesInstance',
         # status   points    request_points_review    notes
         'status', 'points', 'request_points_review', 'notes',
         # breeder_comments    admin_comments  active  created lastUpdated
@@ -815,8 +860,8 @@ def export_csv_bap_submissions(club_id=None):
         ])
     for bap_s in bap_submissions:
         writer.writerow([
-            # name  aquarist   year  bap_year species speciesInstance
-            bap_s.name, bap_s.aquarist, bap_s.year, getattr(bap_s.bap_year, 'name', ''), getattr(bap_s.species, 'name', ''), bap_s.speciesInstance,
+            # name  aquarist   club   year  bap_year species speciesInstance
+            bap_s.name, bap_s.aquarist or '', bap_s.club or '', bap_s.year, getattr(bap_s.bap_year, 'name', ''), getattr(bap_s.species, 'name', ''), bap_s.speciesInstance or '',
             #     status        points        request_points_review         notes
             bap_s.status, bap_s.points, bap_s.request_points_review, bap_s.notes,
             # breeder_comments    admin_comments  active  created lastUpdated
@@ -838,6 +883,24 @@ def _build_media_url(relative_path):
     path = str(relative_path).lstrip('/')
     return f'https://{domain}/media/{path}'
 
+DEFAULT_AFFILIATE_CLUB_ID = 1   # internal 'Cares For Individuals' club, always id=1
+
+def resolve_affiliate_club_id(club_name, source='CSO import'):
+    """
+    Site2: match a Site1 club name (case-insensitive) to a local AquaristClub id.
+    Blank or unmatched names fall back to the default 'Cares For Individuals' club.
+    Shared by the CSV import and the REST API registration sync.
+    """
+    club_name = (club_name or '').strip()
+    if not club_name:
+        return DEFAULT_AFFILIATE_CLUB_ID
+    club = AquaristClub.objects.filter(name__iexact=club_name).order_by('id').first()
+    if club is None:
+        logger.warning(f"{source}: unable to match affiliate_club: {club_name}")
+        return DEFAULT_AFFILIATE_CLUB_ID
+    logger.info(f"{source}: set affiliate_club: {club.acronym}")
+    return club.id
+
 def _collection_location_name(collection_location):
     if not collection_location:
         return ''
@@ -851,10 +914,11 @@ def export_csv_caresRegistrations_asn():
     species_asn_id = species' own local id on ASN (Site1).
     species_cso_id = species.external_id when truthy, else blank.
     """
-    registrations = CaresRegistration.objects.all()
+    registrations = CaresRegistration.objects.select_related(
+        'species', 'affiliate_club', 'collection_location', 'cares_approver', 'last_updated_by')
     response = HttpResponse(
         content_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="cares_registration_asn_export.csv"'},
+        headers={"Content-Disposition": export_content_disposition('cares_registration_export')},
     )
     writer = csv.writer(response)
     writer.writerow([
@@ -871,14 +935,14 @@ def export_csv_caresRegistrations_asn():
     ])
     for reg in registrations:
         cso_id = reg.external_id if reg.external_id else ''
-        species_cso_id = reg.species.external_id if reg.species.external_id else ''
+        species_cso_id = (reg.species.external_id or '') if reg.species else ''
         writer.writerow([
             #   asn_id    cso_id    name      aquarist_name      aquarist_email      affiliate_club      species      collection_location
-            reg.id, cso_id, reg.name, reg.aquarist_name, reg.aquarist_email, reg.affiliate_club, reg.species, _collection_location_name(reg.collection_location),
+            reg.id, cso_id, reg.name, reg.aquarist_name, reg.aquarist_email, reg.affiliate_club, reg.species or '', _collection_location_name(reg.collection_location),
             #   species_source      year_acquired      verification_photo    verification_photo_url
             reg.species_source, reg.year_acquired, reg.verification_photo, _build_media_url(reg.verification_photo),
             #   species_asn_id    species_cso_id    species_has_spawned      young_available      offspring_shared
-            reg.species.id, species_cso_id, reg.species_has_spawned, reg.young_available, reg.offspring_shared,
+            reg.species_id or '', species_cso_id, reg.species_has_spawned, reg.young_available, reg.offspring_shared,
             #   cares_approver      approver_notes      status
             reg.cares_approver, reg.approver_notes, reg.status,
             #   date_requested      lastUpdated      last_updated_by      last_report_date
@@ -936,10 +1000,11 @@ def export_csv_caresRegistrations_cso():
     Only rows with a populated asn_id are processed by ASN's status-update import;
     all rows are exported and the ASN import will skip those with blank/missing asn_id.
     """
-    registrations = CaresRegistration.objects.all()
+    registrations = CaresRegistration.objects.select_related(
+        'species', 'affiliate_club', 'collection_location', 'cares_approver', 'last_updated_by')
     response = HttpResponse(
         content_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="cares_registration_cso_export.csv"'},
+        headers={"Content-Disposition": export_content_disposition('cares_registration_export')},
     )
     writer = csv.writer(response)
     writer.writerow([
@@ -956,14 +1021,14 @@ def export_csv_caresRegistrations_cso():
     ])
     for reg in registrations:
         asn_id = reg.external_id if reg.external_id else ''
-        species_asn_id = reg.species.external_id if reg.species.external_id else ''
+        species_asn_id = (reg.species.external_id or '') if reg.species else ''
         writer.writerow([
             #   cso_id    asn_id    name      aquarist_name      aquarist_email      affiliate_club      species      collection_location
-            reg.id, asn_id, reg.name, reg.aquarist_name, reg.aquarist_email, reg.affiliate_club, reg.species, _collection_location_name(reg.collection_location),
+            reg.id, asn_id, reg.name, reg.aquarist_name, reg.aquarist_email, reg.affiliate_club, reg.species or '', _collection_location_name(reg.collection_location),
             #   species_source      year_acquired      verification_photo
             reg.species_source, reg.year_acquired, reg.verification_photo,
             #   species_cso_id    species_asn_id    species_has_spawned      young_available      offspring_shared
-            reg.species.id, species_asn_id, reg.species_has_spawned, reg.young_available, reg.offspring_shared,
+            reg.species_id or '', species_asn_id, reg.species_has_spawned, reg.young_available, reg.offspring_shared,
             #   cares_approver      approver_notes      status      asn_imported
             reg.cares_approver, reg.approver_notes, reg.status, reg.asn_imported,
             #   date_requested      lastUpdated      last_updated_by      last_report_date
@@ -1017,7 +1082,7 @@ def _import_cares_registrations_from_asn(import_archive: ImportArchive, current_
     skip_count = 0
     error_count = 0
 
-    with open(import_archive.import_csv_file.path, 'r', encoding='utf-8') as import_file:
+    with open(import_archive.import_csv_file.path, 'r', encoding='utf-8-sig') as import_file:
         for import_row in DictReader(import_file):
             row_count += 1
 
@@ -1181,16 +1246,7 @@ def _import_cares_registrations_from_asn(import_archive: ImportArchive, current_
                     registration.asn_imported = True
                     registration.external_id = asn_id
 
-                    club_name = import_row.get('affiliate_club', '').strip()
-                    if club_name:
-                        try:
-                            registration.affiliate_club = AquaristClub.objects.get(name__iexact=club_name)
-                            logger.info(f"CSO import: set affiliate_club: {registration.affiliate_club.acronym}")
-                        except AquaristClub.DoesNotExist:
-                            registration.affiliate_club_id = 1            # Set default internal Club 'Cares For Individuals' always id=1
-                            logger.warning (f"CSO import: unable to match affiliate_club: {club_name}")
-                    else:
-                        registration.affiliate_club_id = 1            # Set default internal Club 'Cares For Individuals' always id=1
+                    registration.affiliate_club_id = resolve_affiliate_club_id(import_row.get('affiliate_club', ''))
 
                     registration.cares_approver  = get_matching_cares_approver(registration.species)
 
@@ -1264,7 +1320,7 @@ def _import_cares_registration_status_updates(import_archive: ImportArchive, cur
     skip_count = 0
     error_count = 0
 
-    with open(import_archive.import_csv_file.path, 'r', encoding='utf-8') as import_file:
+    with open(import_archive.import_csv_file.path, 'r', encoding='utf-8-sig') as import_file:
         for import_row in DictReader(import_file):
             row_count += 1
 
@@ -1320,6 +1376,15 @@ def _import_cares_registration_status_updates(import_archive: ImportArchive, cur
                     if registration.status == CaresRegistration.CaresRegistrationStatus.APPROVED:
                         skip_count += 1
                         status_txt = f'SKIP - registration id={asn_id} already Approved; approval is final'
+                        csv_report_writer.writerow([row_count, asn_id, cso_id_raw, species_name, aquarist, registration.status, new_status, status_txt])
+                        logger.info('CARES status update import row %d: %s', row_count, status_txt)
+                        continue
+                    # Same status on both sites (e.g. DECL/DECL) is not a change - skip
+                    # rather than re-save and report a false SUCCESS. Matches
+                    # RegistrationStatusSyncService._sync_one on the REST path.
+                    if registration.status == new_status:
+                        skip_count += 1
+                        status_txt = f'SKIP - registration id={asn_id} status already {new_status}'
                         csv_report_writer.writerow([row_count, asn_id, cso_id_raw, species_name, aquarist, registration.status, new_status, status_txt])
                         logger.info('CARES status update import row %d: %s', row_count, status_txt)
                         continue
@@ -1440,7 +1505,9 @@ def _build_changed_fields(existing_species: Species, import_row: dict) -> dict:
     }
     changed = {}
     for csv_field, model_field in field_map.items():
-        new_val = import_row.get(csv_field, '')
+        new_val = import_row.get(csv_field) or ''
+        if not new_val.strip():
+            continue  # blank/missing cell - never a proposed change (a CSV can't clear a field)
         old_val = str(getattr(existing_species, model_field, '') or '')
         if csv_field in text_field_linebreaks:
             keep_lb = text_field_linebreaks[csv_field]
@@ -1450,6 +1517,8 @@ def _build_changed_fields(existing_species: Species, import_row: dict) -> dict:
         elif new_val == old_val:
             continue
         changed[csv_field] = {'old': old_val, 'new': new_val}
+        if csv_field not in SPECIES_REVIEW_TEXT_FIELDS:
+            changed[csv_field]['accept'] = _default_accept(csv_field, old_val, new_val)
     return changed
 
 
@@ -1458,91 +1527,130 @@ def import_csv_species_to_staging(import_archive: ImportArchive, current_user: U
     Parse a species CSV and create SpeciesImportStaging records for review.
 
     Required CSV columns: name, category, global_region
-    Optional columns (blank cells use defaults):
-      - alt_name, common_name, description, local_distribution  → blank string
-      - cares_family          → UDF (Undefined)
-      - iucn_red_list         → UN  (Undefined)
-      - cares_classification  → NOTC (Not a CARES Species)
+    Optional columns: alt_name, common_name, description, local_distribution
+    and the CARES/IUCN columns (SPECIES_CARES_FIELDS). Any of them may be
+    blank or missing: a blank cell is never a change for an existing species,
+    and a NEW species gets blank text and the model's CARES defaults at commit
+    (UDF / NOTC / UN, no dates).
 
-    Returns a summary dict with counts: new, update, skip, conflict, error.
+    Returns a summary dict with counts: new, update, skip, conflict, error,
+    plus 'ignored_columns' (headers that match no species field - usually a
+    typo, which would otherwise read as an all-blank column) and 'file_error'
+    (set when the file isn't UTF-8 and nothing was staged).
     """
-    summary = {'new': 0, 'update': 0, 'skip': 0, 'conflict': 0, 'error': 0, 'total': 0}
+    summary = {'new': 0, 'update': 0, 'skip': 0, 'conflict': 0, 'error': 0, 'total': 0,
+               'ignored_columns': [], 'file_error': ''}
 
-    with open(import_archive.import_csv_file.path, 'r', encoding='utf-8') as import_file:
-        csv_report_buffer = StringIO()
-        csv_report_writer = csv.writer(csv_report_buffer)
-        csv_report_writer.writerow(['Row', 'Species', 'Action', 'Review_Status', 'Changed_Fields', 'Notes'])
+    # Read the whole file up front so an encoding problem fails the import
+    # cleanly before any row is staged. utf-8-sig also accepts Excel's
+    # "CSV UTF-8" byte-order mark.
+    try:
+        with open(import_archive.import_csv_file.path, 'r', encoding='utf-8-sig') as import_file:
+            csv_text = import_file.read()
+    except UnicodeDecodeError:
+        summary['file_error'] = ("The file isn't UTF-8 encoded. In Excel, use Save As and choose "
+                                 "'CSV UTF-8 (Comma delimited)', then import it again.")
+        logger.warning('Species staging import %s rejected: not UTF-8', import_archive.pk)
+        import_archive.import_status = ImportArchive.ImportStatus.FAIL
+        import_archive.name = f"{current_user.username}_cares_species_staging"
+        import_archive.save()
+        return summary
 
-        row_number = 0
-        for import_row in DictReader(import_file):
-            row_number += 1
-            summary['total'] += 1
-            species_name = import_row.get('name', '').strip()
-            notes = ''
+    reader = DictReader(StringIO(csv_text))
+    known_columns = set(SPECIES_IMPORT_REQUIRED_FIELDS) | {
+        'alt_name', 'common_name', 'description', 'local_distribution',
+    } | set(SPECIES_CARES_FIELDS)
+    summary['ignored_columns'] = [h for h in (reader.fieldnames or []) if h and h not in known_columns]
+    if summary['ignored_columns']:
+        logger.warning('Species staging import %s ignored columns: %s', import_archive.pk, summary['ignored_columns'])
 
-            # Validate required fields
-            missing = [f for f in SPECIES_IMPORT_REQUIRED_FIELDS if not import_row.get(f, '').strip()]
-            if missing or not species_name:
-                all_missing = (['name'] if not species_name else []) + [f for f in missing if f != 'name']
-                notes = f'Missing required field(s): {", ".join(all_missing)}'
-                logger.warning('Species staging row %d skipped: %s', row_number, notes)
-                summary['error'] += 1
-                csv_report_writer.writerow([row_number, species_name, 'ERROR', 'N/A', '', notes])
-                continue
+    csv_report_buffer = StringIO()
+    csv_report_writer = csv.writer(csv_report_buffer)
+    csv_report_writer.writerow(['Row', 'Species', 'Action', 'Review_Status', 'Changed_Fields', 'Notes'])
 
-            # Apply defaults for optional enum fields when cell is blank
-            for field, default in SPECIES_IMPORT_ENUM_DEFAULTS.items():
-                if not import_row.get(field, '').strip():
-                    import_row[field] = default
+    row_number = 0
+    for import_row in reader:
+        # DictReader gives None for cells missing from a short row, and
+        # puts a long row's extra cells under a None key - normalize once
+        # so every lookup below sees plain strings.
+        import_row = {k: (v or '') for k, v in import_row.items() if k is not None}
+        row_number += 1
+        summary['total'] += 1
+        species_name = import_row.get('name', '').strip()
+        notes = ''
 
-            existing = _find_existing_species(species_name)
+        # Validate required fields
+        missing = [f for f in SPECIES_IMPORT_REQUIRED_FIELDS if not import_row.get(f, '').strip()]
+        if missing or not species_name:
+            all_missing = (['name'] if not species_name else []) + [f for f in missing if f != 'name']
+            notes = f'Missing required field(s): {", ".join(all_missing)}'
+            logger.warning('Species staging row %d skipped: %s', row_number, notes)
+            summary['error'] += 1
+            csv_report_writer.writerow([row_number, species_name, 'ERROR', 'N/A', '', notes])
+            continue
 
-            if existing is None:
-                # New species
-                action = SpeciesImportStaging.ImportAction.NEW
-                changed_fields = {}
-                summary['new'] += 1
+        existing = _find_existing_species(species_name)
+
+        if existing is None:
+            # New species
+            action = SpeciesImportStaging.ImportAction.NEW
+            changed_fields = {}
+            summary['new'] += 1
+        else:
+            changed_fields = _build_changed_fields(existing, import_row)
+            if not changed_fields:
+                action = SpeciesImportStaging.ImportAction.SKIP
+                summary['skip'] += 1
             else:
-                changed_fields = _build_changed_fields(existing, import_row)
-                if not changed_fields:
-                    action = SpeciesImportStaging.ImportAction.SKIP
-                    summary['skip'] += 1
+                # Determine if any change is a potential conflict (non-empty to non-empty)
+                has_conflict = any(
+                    v['old'] and v['new'] and v['old'] != v['new']
+                    for v in changed_fields.values()
+                )
+                action = SpeciesImportStaging.ImportAction.CONFLICT if has_conflict else SpeciesImportStaging.ImportAction.UPDATE
+                if action == SpeciesImportStaging.ImportAction.CONFLICT:
+                    summary['conflict'] += 1
                 else:
-                    # Determine if any change is a potential conflict (non-empty to non-empty)
-                    has_conflict = any(
-                        v['old'] and v['new'] and v['old'] != v['new']
-                        for v in changed_fields.values()
-                    )
-                    action = SpeciesImportStaging.ImportAction.CONFLICT if has_conflict else SpeciesImportStaging.ImportAction.UPDATE
-                    if action == SpeciesImportStaging.ImportAction.CONFLICT:
-                        summary['conflict'] += 1
-                    else:
-                        summary['update'] += 1
+                    summary['update'] += 1
 
-            staging = SpeciesImportStaging(
-                import_archive=import_archive,
-                import_row_number=row_number,
-                action=action,
-                existing_species=existing,
-                new_name=species_name,
-                new_alt_name=import_row.get('alt_name', ''),
-                new_common_name=import_row.get('common_name', ''),
-                new_description=import_row.get('description', ''),
-                new_category=import_row.get('category', ''),
-                new_global_region=import_row.get('global_region', ''),
-                new_local_distribution=import_row.get('local_distribution', ''),
-                new_cares_family=import_row.get('cares_family', ''),
-                new_cares_classification=import_row.get('cares_classification', ''),
-                new_cares_assessment_date=import_row.get('cares_assessment_date', ''),
-                new_iucn_red_list=import_row.get('iucn_red_list', ''),
-                new_iucn_assessment_date=import_row.get('iucn_assessment_date', ''),
-                changed_fields=changed_fields,
-                review_status=SpeciesImportStaging.ReviewStatus.PENDING,
-            )
-            staging.save()
+        # Final text starts as what a plain approve should commit: the CSV
+        # text for a NEW species, otherwise the current text - or the CSV
+        # text when the current text is blank (the old if-empty rule).
+        final_text = {}
+        for field in SPECIES_REVIEW_TEXT_FIELDS:
+            current = (getattr(existing, field, '') or '') if existing else ''
+            final_text[field] = current or import_row.get(field, '')
 
-            changed_fields_str = ', '.join(changed_fields.keys()) if changed_fields else ''
-            csv_report_writer.writerow([row_number, species_name, action, 'PENDING', changed_fields_str, notes])
+        # Marks rows staged with per-field accept flags and final text -
+        # the commit refuses CSV UPDATE rows staged before that existed.
+        changed_fields['_csv_review'] = True
+
+        staging = SpeciesImportStaging(
+            import_archive=import_archive,
+            import_row_number=row_number,
+            action=action,
+            existing_species=existing,
+            final_description=final_text['description'],
+            final_local_distribution=final_text['local_distribution'],
+            new_name=species_name,
+            new_alt_name=import_row.get('alt_name', ''),
+            new_common_name=import_row.get('common_name', ''),
+            new_description=import_row.get('description', ''),
+            new_category=import_row.get('category', ''),
+            new_global_region=import_row.get('global_region', ''),
+            new_local_distribution=import_row.get('local_distribution', ''),
+            new_cares_family=import_row.get('cares_family', ''),
+            new_cares_classification=import_row.get('cares_classification', ''),
+            new_cares_assessment_date=import_row.get('cares_assessment_date', ''),
+            new_iucn_red_list=import_row.get('iucn_red_list', ''),
+            new_iucn_assessment_date=import_row.get('iucn_assessment_date', ''),
+            changed_fields=changed_fields,
+            review_status=SpeciesImportStaging.ReviewStatus.PENDING,
+        )
+        staging.save()
+
+        changed_fields_str = ', '.join(k for k in changed_fields if not k.startswith('_'))
+        csv_report_writer.writerow([row_number, species_name, action, 'PENDING', changed_fields_str, notes])
 
     # Persist import summary report
     csv_report_file = ContentFile(csv_report_buffer.getvalue().encode('utf-8'))
@@ -1631,14 +1739,54 @@ class _StagingTextConflict(Exception):
         self.conflict_fields = conflict_fields
 
 
+def _apply_final_text(species, staged_changes):
+    """
+    Write the reviewer's final_description/final_local_distribution to
+    *species* (in memory) for an UPDATE row. Returns (updated, conflicts).
+
+    Fix 3: write final_<field> only if it differs from the baseline text
+    recorded when the batch was built (changed_fields[field]['old']). If the
+    reviewer left it unchanged, write nothing - "keep current text" keeps the
+    CURRENT text, not a stale snapshot. If the reviewer did change it, but the
+    species' current text no longer matches that baseline (someone else
+    edited it since), don't overwrite - report the field as a conflict.
+    """
+    updated, conflicts = [], []
+    for field, final_attr in (
+        ('description', 'final_description'),
+        ('local_distribution', 'final_local_distribution'),
+    ):
+        entry = (staged_changes.changed_fields or {}).get(field)
+        if not entry:
+            continue  # nothing was proposed for this field - nothing to write
+        baseline = entry.get('old') or ''
+        final_val = getattr(staged_changes, final_attr) or ''
+        if normalize_species_text(final_val, keep_linebreaks=True).lower() == \
+                normalize_species_text(baseline, keep_linebreaks=True).lower():
+            continue  # reviewer left it unchanged
+
+        current_val = getattr(species, field) or ''
+        if normalize_species_text(current_val, keep_linebreaks=True).lower() == \
+                normalize_species_text(final_val, keep_linebreaks=True).lower():
+            continue  # already written by an earlier commit of this batch
+
+        if normalize_species_text(current_val, keep_linebreaks=True).lower() != \
+                normalize_species_text(baseline, keep_linebreaks=True).lower():
+            conflicts.append(field)
+            continue
+
+        setattr(species, field, final_val)
+        updated.append(field)
+    return updated, conflicts
+
+
 def commit_species_import_staging(import_archive: ImportArchive, current_user: User) -> dict:
     """
     Commit all APPROVED staging records for *import_archive* to the Species table.
 
-    CSV batches (import_archive.source == CSV, pass 1 behaviour, unchanged):
-    - SPECIES_ALWAYS_UPDATE_FIELDS: always written on UPDATE
-    - SPECIES_UPDATE_IF_EMPTY_FIELDS: written only when existing value is blank
-    - SPECIES_NEVER_UPDATE_FIELDS: never written on UPDATE
+    CSV batches (import_archive.source == CSV): on UPDATE, only the changed
+    fields whose accept checkbox is ticked (changed_fields[field]['accept'])
+    are written, plus the reviewer's final_description/final_local_distribution.
 
     CSO_SYNC batches (PASS2_SCOPE.md 4.4): codes/region/category/auto-filled
     alt_name/common_name were already applied when the batch was built
@@ -1707,8 +1855,9 @@ def commit_species_import_staging(import_archive: ImportArchive, current_user: U
                             # D4/4.6: codes and category come from CSO; text is the
                             # reviewer's own (final_* starts blank unless they typed
                             # something, or explicitly accepted CSO's wording - D1).
-                            description = staged_changes.final_description if is_cso_sync else staged_changes.new_description
-                            local_distribution = staged_changes.final_local_distribution if is_cso_sync else staged_changes.new_local_distribution
+                            uses_final_text = is_cso_sync or (staged_changes.changed_fields or {}).get('_csv_review')
+                            description = staged_changes.final_description if uses_final_text else staged_changes.new_description
+                            local_distribution = staged_changes.final_local_distribution if uses_final_text else staged_changes.new_local_distribution
 
                             species = Species(
                                 name=staged_changes.new_name,
@@ -1752,43 +1901,8 @@ def commit_species_import_staging(import_archive: ImportArchive, current_user: U
                             # Codes/region/category/auto-filled alt_name/common_name
                             # were already written when the batch was built. Only
                             # the reviewer's own text is written here.
-                            #
-                            # Fix 3: write final_<field> only if it differs from
-                            # the baseline ASN text recorded when this batch was
-                            # built (changed_fields[field]['old']). If the
-                            # reviewer left it unchanged, write nothing - "keep
-                            # ASN text" keeps ASN's CURRENT text, not a stale
-                            # snapshot. If the reviewer did change it, but the
-                            # species' current text no longer matches that
-                            # baseline (someone else edited it since), don't
-                            # overwrite - flag the row as a conflict instead.
                             reviewer = staged_changes.reviewed_by or current_user
-                            conflict_fields = []
-                            for field, final_attr in (
-                                ('description', 'final_description'),
-                                ('local_distribution', 'final_local_distribution'),
-                            ):
-                                entry = (staged_changes.changed_fields or {}).get(field)
-                                if not entry:
-                                    continue  # nothing was proposed for this field - nothing to write
-                                baseline = entry.get('old') or ''
-                                final_val = getattr(staged_changes, final_attr) or ''
-                                if normalize_species_text(final_val, keep_linebreaks=True).lower() == \
-                                        normalize_species_text(baseline, keep_linebreaks=True).lower():
-                                    continue  # reviewer left it unchanged
-
-                                current_val = getattr(species, field) or ''
-                                if normalize_species_text(current_val, keep_linebreaks=True).lower() == \
-                                        normalize_species_text(final_val, keep_linebreaks=True).lower():
-                                    continue  # already written by an earlier commit of this batch
-
-                                if normalize_species_text(current_val, keep_linebreaks=True).lower() != \
-                                        normalize_species_text(baseline, keep_linebreaks=True).lower():
-                                    conflict_fields.append(field)
-                                    continue
-
-                                setattr(species, field, final_val)
-                                updated_fields_list.append(field)
+                            updated_fields_list, conflict_fields = _apply_final_text(species, staged_changes)
 
                             if conflict_fields:
                                 raise _StagingTextConflict(
@@ -1804,54 +1918,35 @@ def commit_species_import_staging(import_archive: ImportArchive, current_user: U
                             _maybe_add_cso_reference_link(species, staged_changes, 'description', staged_changes.final_description, reviewer)
                             _maybe_add_cso_reference_link(species, staged_changes, 'local_distribution', staged_changes.final_local_distribution, reviewer)
                         else:
-                            new_vals = {
-                                'cares_classification':  staged_changes.new_cares_classification,
-                                'cares_family':          staged_changes.new_cares_family,
-                                'cares_assessment_date': staged_changes.new_cares_assessment_date,
-                                'iucn_red_list':         staged_changes.new_iucn_red_list,
-                                'iucn_assessment_date':  staged_changes.new_iucn_assessment_date,
-                                'global_region':         staged_changes.new_global_region,
-                                'category':              staged_changes.new_category,
-                                'common_name':           staged_changes.new_common_name,
-                                'alt_name':              staged_changes.new_alt_name,
-                                'description':           staged_changes.new_description,
-                                'local_distribution':    staged_changes.new_local_distribution,
-                            }
-                            is_override = staged_changes.review_status == SpeciesImportStaging.ReviewStatus.APPROVED_OVERRIDE
+                            if not (staged_changes.changed_fields or {}).get('_csv_review'):
+                                raise ValueError('Staged before field-level review was added - re-import this CSV to review it.')
 
-                            if is_override:
-                                # APPROVED_OVERRIDE: force-write every field that was detected as changed.
-                                for field, vals in staged_changes.changed_fields.items():
-                                    new_val = vals.get('new')
-                                    if new_val is None:
-                                        continue
-                                    if field in SPECIES_DATE_FIELDS:
-                                        setattr(species, field, _parse_date(new_val))
-                                        updated_fields_list.append(field)
-                                    elif new_val != '':
-                                        setattr(species, field, new_val)
-                                        updated_fields_list.append(field)
-                            else:
-                                # APPROVED: respect the standard field-level update rules.
-                                for field in SPECIES_ALWAYS_UPDATE_FIELDS:
-                                    new_val = new_vals.get(field)
-                                    if field in SPECIES_DATE_FIELDS:
-                                        if new_val:
-                                            setattr(species, field, _parse_date(new_val))
-                                            updated_fields_list.append(field)
-                                    elif new_val is not None and new_val != '':
-                                        setattr(species, field, new_val)
-                                        updated_fields_list.append(field)
-                                for field in SPECIES_UPDATE_IF_EMPTY_FIELDS:
-                                    new_val = new_vals.get(field)
-                                    if new_val is not None and new_val != '' and not getattr(species, field, ''):
-                                        setattr(species, field, new_val)
-                                        updated_fields_list.append(field)
-                                # SPECIES_NEVER_UPDATE_FIELDS are intentionally skipped
+                            for field, entry in staged_changes.changed_fields.items():
+                                if field.startswith('_') or field in SPECIES_REVIEW_TEXT_FIELDS:
+                                    continue
+                                if not entry.get('accept'):
+                                    continue
+                                new_val = entry.get('new')
+                                if field in SPECIES_DATE_FIELDS:
+                                    setattr(species, field, _parse_date(new_val))
+                                else:
+                                    setattr(species, field, new_val)
+                                updated_fields_list.append(field)
 
-                            species.render_cares = species.cares_classification != Species.CaresStatus.NOT_CARES_SPECIES
-                            species.last_edited_by = current_user
-                            species.save()
+                            text_updated, conflict_fields = _apply_final_text(species, staged_changes)
+                            if conflict_fields:
+                                raise _StagingTextConflict(
+                                    'Species text changed since this batch was built; re-review '
+                                    f"({', '.join(conflict_fields)})",
+                                    conflict_fields,
+                                )
+                            updated_fields_list += text_updated
+
+                            if updated_fields_list:
+                                if any(f in SPECIES_CARES_FIELDS for f in updated_fields_list):
+                                    species.render_cares = species.cares_classification != Species.CaresStatus.NOT_CARES_SPECIES
+                                species.last_edited_by = current_user
+                                species.save()
 
                         results['updated'] += 1
                         csv_report_writer.writerow([

@@ -40,6 +40,7 @@ urlpatterns = [
     path('aquaristClubMember/<int:pk>/', views.aquaristClubMember, name="aquaristClubMember"), 
     path('aquaristClubAdmin/<str:pk>/', views.aquaristClubAdmin, name="aquaristClubAdmin"),
     path('aquaristClubMembers/<str:pk>/', views.AquaristClubMemberListView.as_view(), name="aquaristClubMembers"), 
+    path('clubAllSpecies/<str:pk>/', views.ClubSpeciesListView.as_view(), name="clubAllSpecies"),
     path('createAquaristClubMember/<str:pk>', views.createAquaristClubMember, name="createAquaristClubMember"),
     path('editAquaristClubMember/<str:pk>/', views.editAquaristClubMember, name="editAquaristClubMember"),
     path('deleteAquaristClubMember/<str:pk>/', views.deleteAquaristClubMember, name="deleteAquaristClubMember"), 
@@ -121,8 +122,9 @@ urlpatterns = [
     ### CARES ASN or Shared ###
     
     path('cares_overview/', views.cares_overview, name="cares_overview"),
-    path('caresLiaisonDashboard/<str:pk>/', views.AquaristClubCaresLiaisonListView.as_view(), name="caresLiaisonDashboard"), 
+    path('clubCaresSpecies/<str:pk>/', views.ClubCaresSpeciesListView.as_view(), name="clubCaresSpecies"),
     path('registerCaresSpeciesInstance/<str:pk>/', views.registerCaresSpeciesInstance, name="registerCaresSpeciesInstance"),
+    path('reopenCaresRegistration/<int:pk>/', views.reopenCaresRegistration, name="reopenCaresRegistration"),     # Site 1, owner only
     path('exportCaresRegistrations/', views.exportCaresRegistrations, name="exportCaresRegistrations"),
     path('importCaresRegistrations/', views.importCaresRegistrations, name="importCaresRegistrations"),
     path('importSpeciesExternalIds/', views.importSpeciesExternalIds, name="importSpeciesExternalIds"),
@@ -148,6 +150,7 @@ urlpatterns = [
     path('cares/caresRegistrationsFromAsn/', views.caresRegistrationsFromAsn, name="caresRegistrationsFromAsn"),
     path('cares/importCaresLegacyRegistrations/', views.importCaresLegacyRegistrations, name="importCaresLegacyRegistrations"),
 
+    path('registerCaresSpeciesSubmitted/', views.registerCaresSpeciesSubmitted, name="registerCaresSpeciesSubmitted"),   # annonymous user reg confirmation
     path('registerCaresSpecies/<str:pk>/', views.registerCaresSpecies, name="registerCaresSpecies"),             # annonymous user registration
     path('registerCaresSelectSpecies/', views.registerCaresSelectSpecies, name="registerCaresSelectSpecies"),    # annonymous user registration
     path('registrationLookup/', views.registrationLookup, name="registrationLookup"),                            # annonymous user reg check
@@ -238,7 +241,17 @@ urlpatterns = [
     path('dirtyDeed/', views.dirtyDeed, name="dirtyDeed"),                                              # admin-only
 
     path('tools/flush-pending-emails/', views.flushPendingActionEmails, name="flushPendingActionEmails"),
+    path('tools/cares-update-individuals/', views.caresUpdateCampaignIndividual, name="caresUpdateCampaignIndividual"),    # staff-only, Site 2
+    path('tools/cares-update-liaisons/', views.caresUpdateCampaignLiaison, name="caresUpdateCampaignLiaison"),           # staff-only, Site 2
+    path('tools/cares-registration-updates/', views.caresRegistrationUpdates, name="caresRegistrationUpdates"),          # staff-only, Site 2
+    path('tools/species-instance-updates/', views.speciesInstanceUpdateCampaign, name="speciesInstanceUpdateCampaign"),  # staff-only, Site 1
+    path('tools/species-instance-update-overview/', views.speciesInstanceUpdates, name="speciesInstanceUpdates"),       # staff-only, Site 1
+    path('tools/species-drafts/', views.speciesDrafts, name="speciesDrafts"),                                         # staff/is_admin, Site 2
+    path('tools/species-drafts/<int:pk>/', views.speciesDraft, name="speciesDraft"),                                  # staff/is_admin, Site 2
     path('pageviews/top_ranking/', views.pageviewsTopRanking, name='pageviewsTopRanking'),
+    path('pageviews/export/', views.pageviewsExportCsv, name='pageviewsExportCsv'),                 # staff-only
+    path('pageviews/close_out/', views.pageviewsCloseOut, name='pageviewsCloseOut'),                # staff-only POST
+    path('pageviews/clear/', views.pageviewsClear, name='pageviewsClear'),                          # staff-only POST
 
     ### Species Import Workflow ###
 
@@ -258,6 +271,7 @@ urlpatterns = [
     path('tools/species-feedback/<int:pk>/apply-photo/', views.applySpeciesFeedbackPhoto, name='applySpeciesFeedbackPhoto'),
     path('tools/species-feedback/<int:pk>/archive/', views.archiveSpeciesFeedback, name='archiveSpeciesFeedback'),
     path('tools/species-feedback/<int:pk>/delete/', views.deleteSpeciesFeedback, name='deleteSpeciesFeedback'),
+    path('tools/species-feedback/export/', views.exportSpeciesFeedback, name='exportSpeciesFeedback'),
 
     # django: re_path configuration for media files solves production error with nginx serving up image files
     re_path(r'^media/(?P<path>.*)$', serve,{'document_root': settings.MEDIA_ROOT}),

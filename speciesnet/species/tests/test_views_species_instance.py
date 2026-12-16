@@ -281,9 +281,8 @@ class SpeciesInstanceDeleteViewTest(TestCase):
         
         response = self.client.post(reverse('deleteSpeciesInstance', args=[self.species_instance.id]))
         
-        # Should redirect on success
-        self.assertEqual(response.status_code, 302)
-        self.assertIn('/speciesSearch', response.url)
+        # Should redirect to the owner's Fishroom, not the admin's
+        self.assertRedirects(response, reverse('aquarist', args=[self.user.id]), fetch_redirect_response=False)
         
         # SpeciesInstance should be deleted
         self.assertEqual(SpeciesInstance.objects.count(), 0)
@@ -294,7 +293,7 @@ class SpeciesInstanceDeleteViewTest(TestCase):
         
         response = self.client.post(reverse('deleteSpeciesInstance', args=[self.species_instance.id]))
         
-        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(response, reverse('aquarist', args=[self.user.id]), fetch_redirect_response=False)
         self.assertEqual(SpeciesInstance.objects.count(), 0)
     
     def test_deleting_instance_does_not_delete_species(self):
@@ -373,3 +372,20 @@ class SpeciesInstanceReadViewTest(TestCase):
         """Test viewing nonexistent species instance returns 404"""
         response = self.client.get(reverse('speciesInstance', args=[9999]))
         self.assertEqual(response.status_code, 404)
+
+class AquaristListViewTest(TestCase):
+    """Tests for the aquarist page list view (aquarist2.html)"""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username='keeper', email='keeper@test.com', password='testpass123')
+        species = Species.objects.create(name='Melanochromis auratus', category='CIC', global_region='AFR')
+        SpeciesInstance.objects.create(name='Kept Auratus', user=self.user, species=species,
+                                       currently_keep=True, year_acquired=2019)
+        SpeciesInstance.objects.create(name='Old Auratus', user=self.user, species=species,
+                                       currently_keep=False, year_acquired=2011)
+
+    def test_list_view_shows_year_acquired(self):
+        response = self.client.get(reverse('aquarist', args=[self.user.id]), {'view': 'list'})
+        self.assertTemplateUsed(response, 'species/aquarist2.html')
+        self.assertContains(response, '<strong>Since:</strong> 2019', html=False)
+        self.assertContains(response, '<strong>Since:</strong> 2011', html=False)

@@ -8,6 +8,7 @@ from .base import *
 from django.conf import settings
 
 from species.services.bap_service import reassign_bap_genus_example_species
+from .views_feedback import open_species_feedback
 
 ### View Species
 
@@ -49,6 +50,7 @@ def species(request, pk):
         'speciesReferenceLinks': speciesReferenceLinks,
         'renderCares': renderCares,
         'userCanEdit': userCanEdit,
+        'open_feedback': open_species_feedback(species) if userCanEdit else [],
         'cform': cform
     }
     record_page_view(PageViewCount.PageType.SPECIES, species.id, request.user.is_authenticated)
@@ -182,7 +184,7 @@ def editSpecies(request, pk):
             messages.error(request, 'Please correct the errors highlighted below.')
     
     form = SpeciesForm2(instance=species)
-    context = {'form': form, 'species': species}
+    context = {'form': form, 'species': species, 'open_feedback': open_species_feedback(species)}
     return render(request, 'species/editSpecies.html', context)
 
 
@@ -197,7 +199,9 @@ def deleteSpecies(request, pk):
     
     speciesInstances = SpeciesInstance.objects.filter(species=species)
     if speciesInstances.count() > 0:
-        msg = f'{species.name} has {speciesInstances.count()} aquarist entries and cannot be deleted.'
+        ids = ', '.join(str(pk) for pk in speciesInstances.order_by('id').values_list('id', flat=True))
+        msg = (f'{species.name} has {speciesInstances.count()} aquarist entries and cannot be deleted '
+               f'(currently used by speciesInstance{"s" if speciesInstances.count() > 1 else ""} {ids}).')
         messages.info(request, msg)
         logger.warning('User %s attempted to delete species:  %s with speciesInstance dependencies. Deletion blocked.', request.user.username, species.name)
         return HttpResponseRedirect(reverse("species", args=[species.id]))
@@ -232,7 +236,7 @@ def deleteSpecies(request, pk):
 
 @login_required(login_url='login')
 def speciesComments(request):
-    speciesComments = SpeciesComment.objects.all()
+    speciesComments = SpeciesComment.objects.select_related('user', 'species')
     cur_user = request.user
     if not cur_user.is_staff:
         raise PermissionDenied()
@@ -282,7 +286,7 @@ def deleteSpeciesComment(request, pk):
 
 @login_required(login_url='login')
 def speciesReferenceLinks(request):
-    speciesReferenceLinks = SpeciesReferenceLink.objects.all()
+    speciesReferenceLinks = SpeciesReferenceLink.objects.select_related('user', 'species')
     if not request.user.is_staff:
         raise PermissionDenied()
     context = {'speciesReferenceLinks': speciesReferenceLinks}
@@ -360,7 +364,7 @@ def speciesCollectionLocations(request, pk):
     Admins can add, edit, and delete from this page.
     """
     species = get_object_or_404(Species, pk=pk)
-    userCanEdit = user_can_edit_s(request.user, species)
+    userCanEdit = user_can_manage_species_extras(request.user, species)
     if not userCanEdit:
         raise PermissionDenied()
 
@@ -375,7 +379,7 @@ def speciesCollectionLocations(request, pk):
 @login_required(login_url='login')
 def createSpeciesCollectionLocation(request, pk):
     species = get_object_or_404(Species, pk=pk)
-    userCanEdit = user_can_edit_s(request.user, species)
+    userCanEdit = user_can_manage_species_extras(request.user, species)
     if not userCanEdit:
         raise PermissionDenied()
 
@@ -409,7 +413,7 @@ def createSpeciesCollectionLocation(request, pk):
 def editSpeciesCollectionLocation(request, pk):
     location = get_object_or_404(SpeciesCollectionLocation, pk=pk)
     species = location.species
-    userCanEdit = user_can_edit_s(request.user, species)
+    userCanEdit = user_can_manage_species_extras(request.user, species)
     if not userCanEdit:
         raise PermissionDenied()
 
@@ -441,7 +445,7 @@ def editSpeciesCollectionLocation(request, pk):
 def deleteSpeciesCollectionLocation(request, pk):
     location = get_object_or_404(SpeciesCollectionLocation, pk=pk)
     species = location.species
-    userCanEdit = user_can_edit_s(request.user, species)
+    userCanEdit = user_can_manage_species_extras(request.user, species)
     if not userCanEdit:
         raise PermissionDenied()
 
@@ -461,6 +465,8 @@ def deleteSpeciesCollectionLocation(request, pk):
 
 @login_required(login_url='login')
 def exportSpecies(request):
+    if not user_can_edit(request.user):     # exports are staff only
+        raise PermissionDenied()
     return export_csv_species()
 
 

@@ -14,7 +14,8 @@
                     {% crispy form %}
                 </div>
             </div>            
-            <!-- Club Admin API Key -->
+            {# Club Admin API Key: Site 1 only #}
+            {% if show_club_api_key %}
             <div><p>&nbsp;</p></div>
             <div class="card shadow-sm">
                 <div class="card-body px-4 py-3">
@@ -43,6 +44,7 @@
                     <a href="{% url 'clubApiDocs' %}" class="btn btn-outline-secondary ms-2">API Documentation</a>
                 </div>
             </div>
+            {% endif %}
             <!-- Delete button -->
             <div><p>&nbsp;</p></div>
             <div class="card shadow-sm">
