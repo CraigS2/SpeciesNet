@@ -220,6 +220,11 @@ class CaresEmailNotificationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'species/cares/caresRegistrationNotifyAquarist.html')
         self.assertContains(response, 'Notify Registrant by Email')
+        self.assertContains(response, f'Hello {self.registration.aquarist_name}!')
+        self.assertContains(response, 'has been approved!')
+        self.assertContains(response, 'Approver notes:')
+        self.assertContains(response, 'Nice work.')
+        self.assertContains(response, 'Your CARES Team')
 
         response = self.client.post(
             reverse('caresRegistrationNotifyAquarist', args=[self.registration.id]),

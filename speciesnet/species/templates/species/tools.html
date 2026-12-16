@@ -27,7 +27,7 @@
         <p><a href="{% url 'importCaresLegacyRegistrations'%}">Import CARES Legacy Registrations from CSV</a></p>  
         {% if is_cares_site %}
             <p><a href="{% url 'caresRegistrationUpdates'%}">CARES Registration Pending Updates</a></p>  
-            <p><a href="{% url 'registrationLookup'%}">Check CARES Registrations (Registration Lookup)</a></p>
+            <p><a href="{% url 'registrationLookup'%}">Check Registrations by email lookup</a></p>
         {% endif %}
     </div>
     {% if not is_cares_site %}

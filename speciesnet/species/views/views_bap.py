@@ -12,9 +12,10 @@ from .base import *
 from species.services.bap_service import (
     approve_bap_submission,
     create_bap_submission,
-    recalculate_bap_leaderboard_for_year,
+    bap_leaderboard_for_year,
     resolve_bap_points,
 )
+from species.services.bap_totals import refresh_aquarist_totals
 from species.services.notes_service import notes_requirements_met
 
 ### BAP Submission Views
@@ -109,6 +110,7 @@ def createBapSubmission(request, pk):
 @login_required(login_url='login')
 def editBapSubmission(request, pk):
     bap_submission = BapSubmission.objects.get(id=pk)
+    old_status = bap_submission.status      # the bound form changes the instance in place
     name = bap_submission.name
     aquarist = bap_submission.aquarist
     bapClub = bap_submission.club
@@ -150,11 +152,16 @@ def editBapSubmission(request, pk):
                 speciesInstance.save()
 
             try:
-                if userIsBapAdmin and new_status == BapSubmission.BapSubmissionStatus.APPROVED:
+                approved = BapSubmission.BapSubmissionStatus.APPROVED
+                if userIsBapAdmin and new_status == approved and old_status != approved:
+                    # approve_bap_submission runs the duplicate and notes checks and sets the status itself
+                    pending.status = old_status
                     pending.save()
                     pending = approve_bap_submission(pending, request.user)
                 else:
                     pending.save()
+                    if approved in (old_status, pending.status):
+                        refresh_aquarist_totals(pending.aquarist_id, pending.club_id)
             except ValueError as exc:
                 messages.error(request, str(exc))
                 context = {'form': form, 'bap_submission': bap_submission, 'userIsBapAdmin': userIsBapAdmin}
@@ -189,7 +196,11 @@ def deleteBapSubmission(request, pk):
     if request.method == 'POST':
         logger.info('User %s deleted bapSubmission: %s (%s)',
                    request.user.username, bap_submission.name, str(bap_submission.id))
+        was_approved = bap_submission.status == BapSubmission.BapSubmissionStatus.APPROVED
+        aquarist_id = bap_submission.aquarist_id
         bap_submission.delete()
+        if was_approved:
+            refresh_aquarist_totals(aquarist_id, club.id)
         return redirect('/bapSubmissions/' + str(club.id))
     
     object_type = 'BAP Submission'
@@ -293,7 +304,7 @@ class BapLeaderboardView(LoginRequiredMixin, ListView):
             raise PermissionDenied
         
         current_year = BapYear.objects.get_open(bap_club)
-        return recalculate_bap_leaderboard_for_year(bap_club, current_year)
+        return bap_leaderboard_for_year(bap_club, current_year)
 
     def get_context_data(self, **kwargs):
         logger.info('User %s viewed bapLeaderboard', self.request.user.username)
@@ -301,6 +312,7 @@ class BapLeaderboardView(LoginRequiredMixin, ListView):
         context['bap_club'] = self.get_bap_club()
         context['bap_lifetime_totals'] = BapLifetimeTotal.objects.filter(club=self.get_bap_club()).select_related('aquarist', 'current_tier').order_by('-points', '-species_count')
         context['current_bap_year'] = BapYear.objects.get_open(self.get_bap_club())
+        context['show_tiers'] = BapTier.objects.filter(club=self.get_bap_club(), program=BapTier.Program.BAP).exists()
         record_page_view(PageViewCount.PageType.BAP_LEADERBOARD, self.get_bap_club().id, self.request.user.is_authenticated)
         return context
 

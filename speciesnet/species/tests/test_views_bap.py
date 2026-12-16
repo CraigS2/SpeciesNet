@@ -6,6 +6,8 @@ Tests for BAP (Breeder Award Program) views:
 """
 from django.test import TestCase, Client
 from django.urls import reverse
+from django.utils import timezone
+from datetime import timedelta
 from django.contrib.auth import get_user_model
 from species.models import (
     AquaristClub, AquaristClubMember, Species, SpeciesInstance,
@@ -320,6 +322,11 @@ class BapSubmissionEditViewTests(TestCase):
 
     def test_edit_bap_submission_club_admin_approve(self):
         """Test that club admin can approve submission"""
+        # approval needs a BAP year (approve_bap_submission); give the club one
+        today = timezone.localdate()
+        self.club.bap_start_date = today - timedelta(days=30)
+        self.club.bap_end_date = today + timedelta(days=335)
+        self.club.save(update_fields=['bap_start_date', 'bap_end_date'])
         self.client.login(email='clubadmin@test.com', password='testpass123')
         url = reverse('editBapSubmission', args=[self.bap_submission.id])
         
@@ -349,7 +356,8 @@ class BapSubmissionEditViewTests(TestCase):
         self.bap_submission.refresh_from_db()
         self.assertEqual(self.bap_submission.points, 20)
         self.assertEqual(self.bap_submission.admin_comments, 'Good stuff ... gotta get me sommathat.')
-        #self.assertEqual(self.bap_submission.status, 'APRV')
+        self.assertEqual(self.bap_submission.status, 'APRV')
+        self.assertEqual(self.bap_submission.aquarist.bap_lifetime_totals.get(club=self.club).points, 20)
 
 
 class BapSubmissionDeleteViewTests(TestCase):

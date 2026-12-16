@@ -12,7 +12,7 @@ import re
 from .models import Species, SpeciesComment, SpeciesReferenceLink, SpeciesCollectionLocation, SpeciesInstance, SpeciesInstanceLogEntry, SpeciesInstanceLabel
 from .models import SpeciesMaintenanceLog, SpeciesMaintenanceLogEntry, ImportArchive, SpeciesImportStaging
 from .models import User, UserEmail, AquaristClub, AquaristClubMember
-from .models import BapSubmission, BapGenus, BapSpecies, BapTier, SmpSubmission, CaresRegistration, CaresApprover
+from .models import BapSubmission, BapGenus, BapSpecies, BapTier, CaresRegistration, CaresApprover
 from .models import SpeciesFeedback
 from .asn_tools.text_normalize import normalize_species_text
 from .asn_tools.asn_utils import find_species_by_name
@@ -1542,36 +1542,6 @@ class BapSubmissionFormAdminEdit (ModelForm):
             Field('admin_comments', css_class='mb-3'),
         )
 
-class SmpSubmissionForm(ModelForm):
-    class Meta:
-        model = SmpSubmission
-        fields = '__all__'
-        exclude = ['name', 'aquarist', 'club', 'year', 'bap_year', 'speciesInstance', 'species', 'maintenance_year_number', 'base_points', 'smp_points', 'status', 'active']
-        widgets = {'notes': forms.Textarea(attrs={'rows': 8, 'cols': 50})}
-
-
-class SmpSubmissionFormEdit(ModelForm):
-    class Meta:
-        model = SmpSubmission
-        fields = '__all__'
-        exclude = ['name', 'club', 'aquarist', 'speciesInstance', 'species', 'bap_year', 'maintenance_year_number', 'base_points', 'smp_points', 'admin_comments', 'active']
-        widgets = {
-            'notes': forms.Textarea(attrs={'rows': 8, 'cols': 50}),
-            'breeder_comments': forms.Textarea(attrs={'rows': 1, 'cols': 50}),
-        }
-
-
-class SmpSubmissionFormAdminEdit(ModelForm):
-    class Meta:
-        model = SmpSubmission
-        fields = '__all__'
-        exclude = ['name', 'club', 'aquarist', 'speciesInstance', 'species', 'bap_year', 'maintenance_year_number', 'base_points', 'smp_points', 'active']
-        widgets = {
-            'notes': forms.Textarea(attrs={'rows': 8, 'cols': 50}),
-            'breeder_comments': forms.Textarea(attrs={'rows': 1, 'cols': 50}),
-            'admin_comments': forms.Textarea(attrs={'rows': 2, 'cols': 50}),
-        }
-
 class BapGenusForm (ModelForm):
     class Meta:
         model = BapGenus
@@ -1633,6 +1603,7 @@ class AquaristClubForm2 (ModelForm):
             'next_member_number', 'auction_fish_api_key', 'auction_fish_api_key_hint',
             'club_api_key', 'club_api_key_hint',
             'cares_liaison_name', 'cares_liason_email',
+            'cares_smp_multiplier', 'cares_smp_year_cap',     # retired: SMP uses BAP points (bap_totals)
         ]
         widgets = {
             'about':              forms.Textarea(attrs={'rows': 3}),
@@ -1697,7 +1668,7 @@ class AquaristClubForm2 (ModelForm):
             'style': 'max-width: 500px;',
             'class': 'form-control'
         }) 
-        self.fields['is_smp_club'].help_text = 'Enables CARES SMP submissions and leaderboard features.'
+        self.fields['is_smp_club'].help_text = 'Enables the CARES SMP Leaderboard (later years of CARES species distributed at auction).'
         self.fields['is_smp_club'].widget.attrs.update({
             'style': 'max-width: 500px;',
             'class': 'form-control'
@@ -1729,16 +1700,6 @@ class AquaristClubForm2 (ModelForm):
         })
         self.fields['bap_invite_interval_days'].help_text = 'Minimum days before a non-member seller is re-invited to join after a BAP import.'
         self.fields['bap_invite_interval_days'].widget.attrs.update({
-            'style': 'max-width: 250px;',
-            'class': 'form-control'
-        })
-        self.fields['cares_smp_multiplier'].help_text = 'SMP points multiplier applied to base BAP points.'
-        self.fields['cares_smp_multiplier'].widget.attrs.update({
-            'style': 'max-width: 250px;',
-            'class': 'form-control'
-        })
-        self.fields['cares_smp_year_cap'].help_text = 'Maximum maintenance year multiplier applied in SMP.'
-        self.fields['cares_smp_year_cap'].widget.attrs.update({
             'style': 'max-width: 250px;',
             'class': 'form-control'
         })
@@ -1805,8 +1766,6 @@ class AquaristClubForm2 (ModelForm):
                 Field('bap_start_date', css_class='mb-1'),
                 Field('bap_end_date', css_class='mb-1'),
                 Field('bap_invite_interval_days', css_class='mb-1'),
-                Field('cares_smp_multiplier', css_class='mb-1'),
-                Field('cares_smp_year_cap', css_class='mb-1'),
                 Field('require_spawning_notes', css_class='mb-1'),
                 Field('require_fry_rearing_notes', css_class='mb-1'),
                 css_class='mb-3 section-bordered'

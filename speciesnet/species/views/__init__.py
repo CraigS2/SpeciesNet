@@ -75,8 +75,7 @@ from .views_bap import (
 )
 
 from .views_smp import (
-    smpSubmission, createSmpSubmission, editSmpSubmission, deleteSmpSubmission,
-    SmpSubmissionsView, SmpLeaderboardView,
+    SmpLeaderboardView,
     BapTierView, createBapTier, editBapTier, deleteBapTier,
 )
 
@@ -179,8 +178,7 @@ __all__ = [
     'BapSubmissionsView', 'BapLeaderboardView', 'BapGenusView', 'BapSpeciesView',
     'BapGenusSpeciesView', 'editBapGenus', 'deleteBapGenus', 'createBapSpecies',
     'editBapSpecies', 'deleteBapSpecies',
-    'smpSubmission', 'createSmpSubmission', 'editSmpSubmission', 'deleteSmpSubmission',
-    'SmpSubmissionsView', 'SmpLeaderboardView',
+    'SmpLeaderboardView',
     'BapTierView', 'createBapTier', 'editBapTier', 'deleteBapTier',
     
     # Import

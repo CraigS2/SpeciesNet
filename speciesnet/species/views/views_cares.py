@@ -690,6 +690,11 @@ def caresRegistrationNotifyAquarist(request, pk):
             'species/cares/email_status_change_pending_body.html',
             {'registration': registration, 'status_label': status_label, 'species_name': species_name},
         ).strip()
+    elif registration.status == CaresRegistration.CaresRegistrationStatus.APPROVED:
+        default_body = render_to_string(
+            'species/cares/email_status_change_approved_body.html',
+            {'registration': registration, 'status_label': status_label, 'species_name': species_name},
+        ).strip()
 
     if request.method == 'POST':
         action = request.POST.get('action')

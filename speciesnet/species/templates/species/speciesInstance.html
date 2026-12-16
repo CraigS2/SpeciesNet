@@ -121,24 +121,11 @@
 
                                 {% if bapSubmissions|length > 0 %}
                                     {% for bapSubmission in bapSubmissions %}
-                                        <p><a class="btn btn-secondary" href="{% url 'bapSubmission' bapSubmission.id %}" role="button">&nbsp;{{bapClubMember.club.acronym}}View BAP Request&nbsp;</a></p>
+                                        <p><a class="btn btn-secondary" href="{% url 'bapSubmission' bapSubmission.id %}" role="button">&nbsp;View {{bapSubmission.club.acronym}} {{bapSubmission.year}} BAP Request&nbsp;</a></p>
                                     {% endfor %}    
                                 {% endif %} 
                             </div>  
                         {% endif %}    
-
-                        {% if smpEligibleMemberships|length > 0 %}
-                           <div class="mb-3 section-bordered">
-                                <h5>CARES SMP Program</h5>
-                                <p>CARES Species Maintenance Program (SMP) submissions are annual and focus on long-term CARES species maintenance.</p>
-                                {% for smpClubMember in smpEligibleMemberships %}
-                                    <p><a class="btn btn-secondary" href="{% url 'createSmpSubmission' smpClubMember.club.id %}" role="button">&nbsp;&nbsp;Submit {{smpClubMember.club.acronym}} SMP Request&nbsp;&nbsp;</a></p>
-                                {% endfor %}
-                                {% for smpSubmission in smpSubmissions %}
-                                    <p><a class="btn btn-secondary" href="{% url 'smpSubmission' smpSubmission.id %}" role="button">&nbsp;View SMP Request&nbsp;</a></p>
-                                {% endfor %}
-                            </div>
-                        {% endif %}
 
                         {% if speciesInstance.species.render_cares %}
                            <div class="mb-3 section-bordered">

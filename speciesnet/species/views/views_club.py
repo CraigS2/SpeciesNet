@@ -389,7 +389,7 @@ class ClubSpeciesListView(LoginRequiredMixin, ListView):
         
         club_members = base_queryset.values_list(
             'user__id', 'user__username', 'user__first_name', 'user__last_name'
-        ).distinct()
+        ).order_by().distinct()     # clear the model's default ordering, or DISTINCT keeps one row per species
         if self.show_full_names():
             context['club_members'] = sorted(
                 ((user_id, f"{first_name} {last_name}".strip() or User(username=username).get_display_name())

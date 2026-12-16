@@ -1,0 +1,12 @@
+{% autoescape off %}Hello {{ registration.aquarist_name }}!
+
+Your CARES registration for {{ species_name }} has been approved!
+
+{% if registration.approver_notes %}Approver notes:
+{{ registration.approver_notes }}
+
+{% endif %}Thank you so much for your commitment to conservation priority fish and their distribution within the hobby.  If you have any questions, please be sure to let us know.
+
+Best wishes,
+Your CARES Team
+{% endautoescape %}

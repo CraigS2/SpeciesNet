@@ -10,6 +10,7 @@ from .models import BapSubmission, BapGenus, BapSpecies, BapLeaderboard, BapYear
 from .models import BapTier, BapLifetimeTotal, SmpLeaderboard, SmpLifetimeTotal
 from .models import SpeciesFeedback, SpeciesAdmin
 from .models import PageViewCount, PageViewMonthlySnapshot
+from .services.bap_totals import refresh_aquarist_totals, refresh_club_tiers
 from allauth.account.models import EmailAddress
 
 
@@ -143,6 +144,19 @@ class BapSubmissionAdmin(admin.ModelAdmin):
     list_filter = ('status', 'club')
     date_hierarchy = 'created'
 
+    # keep the leaderboard totals current for edits made here (bap_totals)
+    def save_model(self, request, obj, form, change):
+        previous = BapSubmission.objects.filter(pk=obj.pk).values('aquarist_id', 'club_id').first() if change else None
+        super().save_model(request, obj, form, change)
+        refresh_aquarist_totals(obj.aquarist_id, obj.club_id)
+        if previous and (previous['aquarist_id'], previous['club_id']) != (obj.aquarist_id, obj.club_id):
+            refresh_aquarist_totals(previous['aquarist_id'], previous['club_id'])
+
+    def delete_model(self, request, obj):
+        aquarist_id, club_id = obj.aquarist_id, obj.club_id
+        super().delete_model(request, obj)
+        refresh_aquarist_totals(aquarist_id, club_id)
+
 
 admin.site.register(BapSubmission, BapSubmissionAdmin)
 admin.site.register (BapGenus)
@@ -163,6 +177,15 @@ class BapTierAdmin(admin.ModelAdmin):
     list_display = ('club', 'program', 'name', 'threshold_points', 'sort_order')
     list_filter = ('program', 'club')
     ordering = ('club', 'program', 'sort_order')
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        refresh_club_tiers(obj.club_id)
+
+    def delete_model(self, request, obj):
+        club_id = obj.club_id
+        super().delete_model(request, obj)
+        refresh_club_tiers(club_id)
 
 
 admin.site.register(BapTier, BapTierAdmin)

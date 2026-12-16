@@ -8,7 +8,8 @@ invoked manually via management commands:
                                  from Site1's /api/registrations-sync/ endpoint.
   RegistrationStatusSyncService – runs on Site1, pulls APRV/DECL status updates
                                   from Site2's /api/registrations-status-sync/
-                                  endpoint and notifies aquarists automatically.
+                                  endpoint. It sends no aquarist email: Site2 emails
+                                  the aquarist when the registration is approved there.
 
 Both services mirror the SpeciesSyncService pattern:
   - Authenticated HTTP pulls (HTTPBasicAuth / API_SERVICE_EMAIL / API_SERVICE_PASSWORD)
@@ -36,7 +37,7 @@ from species.models import (
 from species.asn_tools.asn_csv_tools import _normalize_email, _normalize_species_name, resolve_affiliate_club_id
 from species.asn_tools.asn_cares_tools import get_matching_cares_approver
 from species.asn_tools.asn_utils import find_species_by_name
-from species.services.email_services import send_status_change_email, send_new_registration_notification
+from species.services.email_services import send_new_registration_notification
 
 logger = logging.getLogger(__name__)
 
@@ -330,24 +331,6 @@ class RegistrationSyncService:
 # RegistrationStatusSyncService  (runs on Site1 – pulls status updates from Site2)
 # ---------------------------------------------------------------------------
 
-def _is_status_change_notification_transition(old_status, new_status):
-    """
-    Returns True when the status transition warrants an aquarist notification.
-    Mirrors the same function in species/views/views_cares.py.
-    """
-    return (
-        old_status in [
-            CaresRegistration.CaresRegistrationStatus.OPEN,
-            CaresRegistration.CaresRegistrationStatus.RESUBMIT,
-        ]
-        and new_status in [
-            CaresRegistration.CaresRegistrationStatus.APPROVED,
-            CaresRegistration.CaresRegistrationStatus.PENDING,
-            CaresRegistration.CaresRegistrationStatus.DECLINED,
-        ]
-    )
-
-
 class RegistrationStatusSyncService:
     """
     Pulls APRV/DECL status updates from Site2's /api/registrations-status-sync/
@@ -356,13 +339,11 @@ class RegistrationStatusSyncService:
     Matching is by external_id == Site1 CaresRegistration.id (the same key
     used by the CSV importer _import_cares_registration_status_updates).
 
-    On each status change that qualifies as a notification transition, the
-    existing send_status_change_email pipeline is triggered automatically so
-    aquarists are notified without a manual admin click.
+    No aquarist email is sent here: Site2 already emails the aquarist when the
+    registration is approved or declined there, so the sync only keeps Site1 in step.
     """
 
-    # EXPI and CLSD come from the CARES periodic review lifecycle; none of their
-    # transitions notify the aquarist (_is_status_change_notification_transition excludes them).
+    # EXPI and CLSD come from the CARES periodic review lifecycle.
     ACCEPTED_STATUSES = {
         CaresRegistration.CaresRegistrationStatus.APPROVED,
         CaresRegistration.CaresRegistrationStatus.DECLINED,
@@ -534,39 +515,7 @@ class RegistrationStatusSyncService:
             external_id, old_status, new_status,
         )
 
-        # Automatically notify aquarist if this is a notification-worthy transition
-        if _is_status_change_notification_transition(old_status, new_status):
-            _trigger_aquarist_notification(registration)
-
         return 'updated'
-
-
-def _trigger_aquarist_notification(registration):
-    """
-    Trigger the existing aquarist email notification pipeline for a synced
-    status change, reusing send_status_change_email so no new email templates
-    are needed.
-    """
-    try:
-        from django.template.loader import render_to_string
-        status_label = registration.get_status_display()
-        species_name = registration.species.name if registration.species else registration.name
-        subject = f'Your CARES Registration for {species_name} has been {status_label}'
-        body = render_to_string(
-            'species/cares/email_status_change_body.html',
-            {'registration': registration, 'status_label': status_label, 'species_name': species_name},
-        ).strip()
-        send_status_change_email(registration, subject, body)
-        logger.info(
-            'RegistrationStatusSyncService: queued aquarist notification for registration_id=%d',
-            registration.id,
-        )
-    except Exception as exc:
-        # Notification failure must not roll back the status update
-        logger.error(
-            'RegistrationStatusSyncService: failed to queue aquarist notification for id=%d: %s',
-            registration.id, exc,
-        )
 
 
 # ---------------------------------------------------------------------------

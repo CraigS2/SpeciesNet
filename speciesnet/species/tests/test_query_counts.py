@@ -13,6 +13,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from species.asn_tools.asn_csv_tools import sync_species_instance_counts
+from species.services.bap_totals import refresh_aquarist_totals
 
 from species.models import (User, Species, SpeciesInstance, SpeciesComment, SpeciesReferenceLink,
                             SpeciesCollectionLocation, SpeciesMaintenanceLog, AquaristClub, AquaristClubMember,
@@ -104,6 +105,7 @@ class BapLeaderboardQueryTests(QueryCountTestCase):
             instance = SpeciesInstance.objects.create(name=f'i{self.n}', user=user, species=species)
             BapSubmission.objects.create(name=f'b{self.n}', aquarist=user, club=self.club, year=2026, bap_year=self.year,
                                          speciesInstance=instance, species=species, status='APRV')
+            refresh_aquarist_totals(user.id, self.club.id)     # leaderboard rows are kept current on change
 
     def test_query_count_is_flat(self):
         self.add_participants()

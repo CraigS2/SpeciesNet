@@ -21,6 +21,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -32,7 +33,7 @@ from species.models import (
     ImportArchive, Species, SpeciesInstance, User,
 )
 
-from species.services.bap_service import create_bap_submission, resolve_bap_points
+from species.services.bap_service import create_bap_submission, ensure_current_bap_year, resolve_bap_points
 from species.services.proxy_user_service import create_proxy_user, OUTCOME_CREATED
 from species.services.contact_filter_service import check_invite, record_invite, INVITE_OK, INVITE_OPTED_OUT, INVITE_TOO_SOON
 from species.asn_tools.auction_fish_api import fetch_bap_lots, lookup_af_species_match, _QUOTA_EXHAUSTED, AuctionFishAPIError
@@ -766,7 +767,7 @@ def processBapImport(request, pk):
             lot_text = row.get('Lot', '').strip()
             import_trace_note = f'Imported from auction "{batch.club_or_auction_name}" — Lot: {lot_text}' if (batch.club_or_auction_name or lot_text) else ''
 
-            existing_active_submission = BapSubmission.objects.filter(
+            active_submissions = BapSubmission.objects.filter(
                 aquarist=species_instance.user,
                 club=club,
                 species=species_instance.species,
@@ -774,7 +775,14 @@ def processBapImport(request, pk):
                     BapSubmission.BapSubmissionStatus.OPEN,
                     BapSubmission.BapSubmissionStatus.APPROVED,
                 ],
-            ).first()
+            )
+            if species_instance.species.render_cares:
+                # CARES: a lot in a later BAP year than the approval creates that year's (SMP) submission
+                open_year = ensure_current_bap_year(club)     # the year create_bap_submission will use
+                active_submissions = active_submissions.filter(
+                    Q(status=BapSubmission.BapSubmissionStatus.OPEN) | Q(year=open_year.year_label if open_year else None)
+                )
+            existing_active_submission = active_submissions.first()
 
             if existing_active_submission:
                 status_msg = (

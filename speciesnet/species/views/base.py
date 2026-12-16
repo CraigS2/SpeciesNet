@@ -9,7 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db.models import Count, Q
 from django.contrib.auth import authenticate, login, logout
-from django.http import HttpResponseRedirect, HttpResponse, HttpResponseForbidden
+from django.http import HttpResponseRedirect, HttpResponse, HttpResponseForbidden, Http404
 from django.urls import reverse
 from django.core.exceptions import PermissionDenied, ObjectDoesNotExist, MultipleObjectsReturned, ValidationError
 from django.core.validators import validate_email
@@ -35,7 +35,7 @@ from species.models import (
     SpeciesInstanceLogEntry, SpeciesMaintenanceLog, SpeciesMaintenanceLogEntry,
     ImportArchive, BapSubmission, BapLeaderboard, BapGenus, BapSpecies,
     BapYear, BapTier, BapLifetimeTotal, BapImportBatch,
-    SmpSubmission, SmpLeaderboard, SmpLifetimeTotal,
+    SmpLeaderboard, SmpLifetimeTotal,
     CaresRegistration, CaresApprover, SpeciesImportStaging,
     PageViewCount
 )
@@ -52,7 +52,6 @@ from species.forms import (
     MaintenanceGroupCollaboratorForm, MaintenanceGroupSpeciesForm,
     SpeciesLabelsSelectionForm, SpeciesInstanceLabelFormSet,
     BapSubmissionForm, BapSubmissionFormEdit, BapSubmissionFormAdminEdit,
-    SmpSubmissionForm, SmpSubmissionFormEdit, SmpSubmissionFormAdminEdit,
     BapGenusForm, BapSpeciesForm, BapTierForm, BapSubmissionFilterForm,
     CaresRegistrationSubmitionAdminForm, CaresRegistrationApprovalForm, CaresApproverForm,
     CaresRegistrationAnonymousForm, CaresRegistrationAnonymousForm2, CaresRegistrationAdminForm, CaresSpeciesForm2,

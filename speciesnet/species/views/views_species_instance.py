@@ -27,8 +27,6 @@ def speciesInstance(request, pk):
     isBapParticipant = request.user == speciesInstance.user
     bapEligibleMemberships = []
     bapSubmissions = []
-    smpEligibleMemberships = []
-    smpSubmissions = []
 
     if isBapParticipant:
         bapClubMemberships = AquaristClubMember.objects.filter(user=request.user)
@@ -36,30 +34,16 @@ def speciesInstance(request, pk):
             request.session['species_instance_id'] = speciesInstance.id
             logger.info("request.session['species_instance_id'] set for bapSubmission by speciesInstance:   %s", str(speciesInstance.id))
             for membership in bapClubMemberships:
-                try:
-                    bapSubmission = BapSubmission.objects.get(
-                        club=membership.club,
-                        aquarist=speciesInstance.user,
-                        speciesInstance=speciesInstance
-                    )
-                    bapSubmissions.append(bapSubmission)
-                    print('User is NOT eligible to join ' + membership.club.name)
-                except ObjectDoesNotExist:
+                # a CARES species can have one submission per BAP year (later years come from auction imports)
+                clubSubmissions = list(BapSubmission.objects.filter(
+                    club=membership.club,
+                    aquarist=speciesInstance.user,
+                    speciesInstance=speciesInstance
+                ).order_by('-year', '-created'))
+                if clubSubmissions:
+                    bapSubmissions.extend(clubSubmissions)
+                else:
                     bapEligibleMemberships.append(membership)
-                    print('User is eligible to join ' + membership.club.name)
-                except MultipleObjectsReturned:
-                    error_msg = "BAP Submission:   duplicate BAP Submissions found!"
-                    print('Error multiple objects found BAP Eligibility list decremented:   ' + membership.club.name)
-                    messages.error(request, error_msg)
-                if membership.club.is_smp_club and species.render_cares:
-                    smpEligibleMemberships.append(membership)
-                    smpSubmissions.extend(
-                        SmpSubmission.objects.filter(
-                            club=membership.club,
-                            aquarist=speciesInstance.user,
-                            speciesInstance=speciesInstance
-                        ).order_by('-created')[:5]
-                    )
         else:
             isBapParticipant = False
 
@@ -116,8 +100,6 @@ def speciesInstance(request, pk):
         'isBapParticipant': isBapParticipant,
         'bapEligibleMemberships': bapEligibleMemberships,
         'bapSubmissions': bapSubmissions,
-        'smpEligibleMemberships': smpEligibleMemberships,
-        'smpSubmissions': smpSubmissions,
         'renderCares':  renderCares,
         'caresRegistration': caresRegistration,
         'userCanEdit': userCanEdit,

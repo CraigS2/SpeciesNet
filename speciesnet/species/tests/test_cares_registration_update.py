@@ -674,7 +674,7 @@ class StatusSyncTests(CaresUpdateTestCase):
         response = self.api.get('/api/registrations-sync/')
         self.assertIn(reg.id, [row['id'] for row in response.data['results']])
 
-    @patch('species.services.registration_sync._trigger_aquarist_notification')
+    @patch('species.services.email_services.send_status_change_email')
     @patch.object(RegistrationStatusSyncService, 'fetch_status_updates')
     def test_site1_applies_lifecycle_transitions_without_email(self, mock_fetch, mock_notify):
         transitions = [(Status.APPROVED, Status.EXPIRED), (Status.APPROVED, Status.CLOSED),

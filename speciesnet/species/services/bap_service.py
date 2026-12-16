@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from species.services.email_services import send_notes_required_email
 from species.services.notes_service import notes_requirements_met
-from species.services.tier_service import resolve_tier_for_points
+from species.services.bap_totals import bap_award_ids, refresh_aquarist_totals
 
 logger = logging.getLogger(__name__)
 
@@ -108,13 +108,40 @@ def find_bap_genus_missing_example_species(dry_run=True) -> list[dict]:
     return results
 
 
-def has_approved_bap_species(aquarist, club, species, exclude_submission_id=None) -> bool:
+def bap_duplicate_exists(aquarist, club, species, year_label, exclude_submission_id=None) -> bool:
+    """
+    A species is approved once only, except CARES species, which can be approved once per BAP year
+    (the later years count toward SMP).
+    """
     _, _, _, _, _, BapSubmission, _, _, _, _ = _get_models()
     qs = BapSubmission.objects.filter(
         aquarist=aquarist,
         club=club,
         species=species,
         status=BapSubmission.BapSubmissionStatus.APPROVED,
+    )
+    if exclude_submission_id:
+        qs = qs.exclude(pk=exclude_submission_id)
+    if species is not None and species.render_cares:
+        qs = qs.filter(year=year_label)
+    return qs.exists()
+
+
+def continues_smp_run(aquarist, club, species, year_label, exclude_submission_id=None) -> bool:
+    """
+    True when a CARES species was approved for this aquarist in the previous BAP year, so this
+    year continues the run and earns base points without the CARES multiplier. The first award,
+    and a restart after a gap year, earn the multiplier.
+    """
+    _, _, _, _, _, BapSubmission, _, _, _, _ = _get_models()
+    if species is None or not species.render_cares or year_label is None:
+        return False
+    qs = BapSubmission.objects.filter(
+        aquarist=aquarist,
+        club=club,
+        species=species,
+        status=BapSubmission.BapSubmissionStatus.APPROVED,
+        year=year_label - 1,
     )
     if exclude_submission_id:
         qs = qs.exclude(pk=exclude_submission_id)
@@ -128,7 +155,7 @@ def _mark_submission_duplicate(submission, reason):
     submission.save(update_fields=['status', 'admin_comments', 'lastUpdated'])
 
 
-def resolve_bap_points(species_instance, club) -> dict:
+def resolve_bap_points(species_instance, club, apply_cares_multiplier=True) -> dict:
     _, BapGenus, _, _, BapSpecies, _, _, _, _, _ = _get_models()
 
     species_name = species_instance.species.name
@@ -147,7 +174,7 @@ def resolve_bap_points(species_instance, club) -> dict:
         result['bap_species'] = bap_species
         result['points'] = bap_species.points
         result['genus_name'] = species_name.split(' ')[0] if ' ' in species_name else None
-        if species_instance.species.render_cares:
+        if apply_cares_multiplier and species_instance.species.render_cares:
             result['points'] = result['points'] * club.cares_muliplier
         return result
     except ObjectDoesNotExist:
@@ -181,7 +208,7 @@ def resolve_bap_points(species_instance, club) -> dict:
         logger.error('Cannot parse genus from species_name=%s', species_name)
         return result
 
-    if result['points'] > 0 and species_instance.species.render_cares:
+    if apply_cares_multiplier and result['points'] > 0 and species_instance.species.render_cares:
         result['points'] = result['points'] * club.cares_muliplier
 
     return result
@@ -223,6 +250,7 @@ def _resolve_bap_year_breeder_of_year(bap_year):
     if len(tied) == 1:
         return tied[0].aquarist
 
+    award_ids = bap_award_ids(bap_year.club_id, bap_year.id)
     best_user = None
     best_ts = None
     for row in tied:
@@ -233,6 +261,7 @@ def _resolve_bap_year_breeder_of_year(bap_year):
             bap_year=bap_year,
             aquarist=row.aquarist,
             status=BapSubmission.BapSubmissionStatus.APPROVED,
+            id__in=award_ids,
         ).order_by('created', 'id')
         for sub in subs:
             running += sub.points
@@ -357,13 +386,18 @@ def create_bap_submission(species_instance, club, committed_by=None):
         _,
     ) = _get_models()
 
-    if has_approved_bap_species(species_instance.user, club, species_instance.species):
+    current_year = _current_open_bap_year(club)
+    year_value = current_year.year_label if current_year else species_instance.created.year
+
+    if bap_duplicate_exists(species_instance.user, club, species_instance.species, year_value):
         raise ValueError(
-            f'You already have an approved BAP entry for {species_instance.species.name}. '
+            f'You already have an approved BAP entry for {species_instance.species.name}'
+            f'{" this BAP year" if species_instance.species.render_cares else ""}. '
             f'Duplicate species submissions are not permitted.'
         )
 
-    pts = resolve_bap_points(species_instance, club)
+    continues_run = continues_smp_run(species_instance.user, club, species_instance.species, year_value)
+    pts = resolve_bap_points(species_instance, club, apply_cares_multiplier=not continues_run)
     if pts['points'] == 0:
         raise ValueError(
             f'Could not resolve BAP points for species "{species_instance.species.name}" '
@@ -385,9 +419,6 @@ def create_bap_submission(species_instance, club, committed_by=None):
         raise ValueError(f'User "{species_instance.user.username}" is not a member of club "{club.name}".')
     club_member.bap_participant = True
     club_member.save(update_fields=['bap_participant'])
-
-    current_year = _current_open_bap_year(club)
-    year_value = current_year.year_label if current_year else species_instance.created.year
 
     submission = BapSubmission(
         name=f'{species_instance.user.username} - {club.name} - {species_instance.name}',
@@ -411,81 +442,30 @@ def create_bap_submission(species_instance, club, committed_by=None):
     return submission
 
 
-def recalculate_bap_leaderboard_for_year(club, bap_year):
-    _, _, BapLeaderboard, _, _, BapSubmission, _, _, _, _ = _get_models()
-
+def bap_leaderboard_for_year(club, bap_year):
+    """The year's BAP leaderboard rows. Read only: rows are kept up to date by bap_totals on change."""
+    _, _, BapLeaderboard, _, _, _, _, _, _, _ = _get_models()
     if bap_year is None:
         return BapLeaderboard.objects.none()
-
-    if BapLeaderboard.objects.filter(club=club, bap_year=bap_year, is_final=True).exists():
-        return BapLeaderboard.objects.filter(club=club, bap_year=bap_year).select_related('aquarist').order_by('-points', '-species_count')
-
-    with transaction.atomic():
-        BapLeaderboard.objects.filter(club=club, bap_year=bap_year).delete()
-
-        submissions = BapSubmission.objects.filter(
-            club=club,
-            bap_year=bap_year,
-            status=BapSubmission.BapSubmissionStatus.APPROVED,
-        ).select_related('species', 'speciesInstance__species', 'aquarist')
-
-        per_user = {}
-        for sub in submissions:
-            if sub.aquarist_id not in per_user:
-                per_user[sub.aquarist_id] = {'species_count': 0, 'cares_species_count': 0, 'points': 0, 'aq': sub.aquarist}
-            per_user[sub.aquarist_id]['species_count'] += 1
-            if sub.species and sub.species.render_cares:
-                per_user[sub.aquarist_id]['cares_species_count'] += 1
-            elif sub.speciesInstance and sub.speciesInstance.species.render_cares:
-                per_user[sub.aquarist_id]['cares_species_count'] += 1
-            per_user[sub.aquarist_id]['points'] += sub.points
-
-        entries = []
-        for user_id, data in per_user.items():
-            entries.append(BapLeaderboard(
-                name=f'{bap_year.year_label} - {club.name} - {data["aq"].username}',
-                aquarist_id=user_id,
-                club=club,
-                bap_year=bap_year,
-                year=bap_year.year_label,
-                species_count=data['species_count'],
-                cares_species_count=data['cares_species_count'],
-                points=data['points'],
-                is_final=False,
-            ))
-        if entries:
-            BapLeaderboard.objects.bulk_create(entries)
-
     return BapLeaderboard.objects.filter(club=club, bap_year=bap_year).select_related('aquarist').order_by('-points', '-species_count')
 
 
-def _update_bap_lifetime_total(submission):
-    _, _, _, BapLifetimeTotal, _, _, BapTier, _, _, _ = _get_models()
-    total, created = BapLifetimeTotal.objects.get_or_create(
-        aquarist=submission.aquarist,
-        club=submission.club,
-        defaults={
-            'species_count': 0,
-            'cares_species_count': 0,
-            'points': 0,
-            'first_award_year': submission.bap_year,
-            'last_award_year': submission.bap_year,
-        }
-    )
-
-    total.species_count += 1
-    if submission.species and submission.species.render_cares:
-        total.cares_species_count += 1
-    total.points += submission.points
-
-    if total.first_award_year is None and submission.bap_year:
-        total.first_award_year = submission.bap_year
-    if submission.bap_year:
-        if total.last_award_year is None or submission.bap_year.year_label > total.last_award_year.year_label:
-            total.last_award_year = submission.bap_year
-
-    total.current_tier = resolve_tier_for_points(submission.club, BapTier.Program.BAP, total.points)
-    total.save()
+def _expected_points(submission):
+    """
+    (expected, alternative) default points for a submission given whether it continues an SMP run,
+    or None when they can't be resolved. Used at approval because last year's submission may have
+    been approved or declined since this one was created.
+    """
+    species_instance = submission.speciesInstance
+    if species_instance is None or not species_instance.species.render_cares:
+        return None
+    continues_run = continues_smp_run(submission.aquarist, submission.club, species_instance.species,
+                                      submission.year, exclude_submission_id=submission.id)
+    base = resolve_bap_points(species_instance, submission.club, apply_cares_multiplier=False)['points']
+    with_multiplier = resolve_bap_points(species_instance, submission.club)['points']
+    if not base:
+        return None
+    return (base, with_multiplier) if continues_run else (with_multiplier, base)
 
 
 def approve_bap_submission(submission, admin_user):
@@ -494,13 +474,20 @@ def approve_bap_submission(submission, admin_user):
     if submission.status == BapSubmission.BapSubmissionStatus.APPROVED:
         return submission
 
-    if has_approved_bap_species(
-        submission.aquarist,
-        submission.club,
-        submission.species or (submission.speciesInstance.species if submission.speciesInstance else None),
-        exclude_submission_id=submission.id,
-    ):
-        reason = f'Automatically set to duplicate: {submission.species.name if submission.species else submission.speciesInstance.species.name} already approved for this aquarist in this club.'
+    if submission.bap_year is None:
+        submission.bap_year = _current_open_bap_year(submission.club)
+    if submission.bap_year is None:
+        raise ValueError(
+            f'Cannot approve: club "{submission.club.name}" has no BAP year configured. '
+            f'Set a BAP start/end date on the club (editAquaristClub) and try again.'
+        )
+    submission.year = submission.bap_year.year_label
+
+    species = submission.species or (submission.speciesInstance.species if submission.speciesInstance else None)
+    if bap_duplicate_exists(submission.aquarist, submission.club, species, submission.year,
+                            exclude_submission_id=submission.id):
+        scope = f'in the {submission.year} BAP year' if species and species.render_cares else 'in this club'
+        reason = f'Automatically set to duplicate: {species.name if species else submission.name} already approved for this aquarist {scope}.'
         _mark_submission_duplicate(submission, reason)
         raise ValueError('Duplicate species submissions are not permitted once a species is approved.')
 
@@ -512,15 +499,14 @@ def approve_bap_submission(submission, admin_user):
         submission.status = BapSubmission.BapSubmissionStatus.APPROVED
         if submission.species is None and submission.speciesInstance:
             submission.species = submission.speciesInstance.species
-        if submission.bap_year is None:
-            submission.bap_year = _current_open_bap_year(submission.club)
-        if submission.bap_year is None:
-            raise ValueError(
-                f'Cannot approve: club "{submission.club.name}" has no BAP year configured. '
-                f'Set a BAP start/end date on the club (editAquaristClub) and try again.'
-            )
-        submission.year = submission.bap_year.year_label
+        expected = _expected_points(submission)
+        if expected and submission.points == expected[1] and expected[0] != expected[1]:
+            # still the other default (run continued or restarted since it was created); manual points are kept
+            submission.admin_comments = (f'{submission.admin_comments}\n' if submission.admin_comments else '') + \
+                f'Points set to {expected[0]} at approval (was {submission.points}): CARES multiplier ' + \
+                ('not applied, the run continues from last year.' if expected[0] < expected[1] else 'applied, a new run starts.')
+            submission.points = expected[0]
         submission.save()
-        _update_bap_lifetime_total(submission)
+        refresh_aquarist_totals(submission.aquarist_id, submission.club_id)
 
     return submission

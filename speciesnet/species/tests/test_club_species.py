@@ -75,6 +75,12 @@ class ClubSpeciesPageTests(ClubSpeciesTestCase):
         self.assertContains(response, f'<a href="{reverse("speciesInstance", args=[last.id])}">Zzz Aaa fish red form</a>',
                             html=True)
 
+    def test_member_filter_lists_each_member_once(self):
+        SpeciesInstance.objects.create(name='b3', user=self.bob, species=self.cares, currently_keep=True)
+        for names in ('', 'full'):
+            response = self.client.get(reverse('clubAllSpecies', args=[self.club.id]), {'names': names})
+            self.assertEqual([user_id for user_id, _ in response.context['club_members']], [self.alice.id, self.bob.id])
+
     def test_non_members_are_refused(self):
         self.client.force_login(self.outsider)
         for url_name in ('clubAllSpecies', 'clubCaresSpecies'):

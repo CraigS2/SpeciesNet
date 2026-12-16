@@ -28,7 +28,6 @@ from species.models import (
 from species.services.registration_sync import (
     RegistrationSyncService,
     RegistrationStatusSyncService,
-    _is_status_change_notification_transition,
 )
 from . import BaseTestCase, MinimalTestCase
 
@@ -342,31 +341,6 @@ class RegistrationSyncStateTest(MinimalTestCase):
         )
         obj = RegistrationSyncState.objects.get(direction=RegistrationSyncState.DIRECTION_SITE1_TO_SITE2)
         self.assertIn('Site1', str(obj))
-
-
-# ---------------------------------------------------------------------------
-# _is_status_change_notification_transition helper
-# ---------------------------------------------------------------------------
-
-class IsStatusChangeNotificationTransitionTest(MinimalTestCase):
-
-    def test_open_to_approved_triggers(self):
-        self.assertTrue(_is_status_change_notification_transition('OPEN', 'APRV'))
-
-    def test_open_to_declined_triggers(self):
-        self.assertTrue(_is_status_change_notification_transition('OPEN', 'DECL'))
-
-    def test_open_to_pending_triggers(self):
-        self.assertTrue(_is_status_change_notification_transition('OPEN', 'PEND'))
-
-    def test_resubmit_to_approved_triggers(self):
-        self.assertTrue(_is_status_change_notification_transition('RESU', 'APRV'))
-
-    def test_approved_to_declined_does_not_trigger(self):
-        self.assertFalse(_is_status_change_notification_transition('APRV', 'DECL'))
-
-    def test_open_to_open_does_not_trigger(self):
-        self.assertFalse(_is_status_change_notification_transition('OPEN', 'OPEN'))
 
 
 # ---------------------------------------------------------------------------
@@ -696,13 +670,15 @@ class RegistrationStatusSyncServiceTest(BaseTestCase):
         mock_email.assert_called_once()
 
     @patch.object(RegistrationStatusSyncService, 'fetch_status_updates')
-    def test_sync_triggers_aquarist_notification(self, mock_fetch):
+    def test_sync_sends_no_aquarist_email(self, mock_fetch):
+        # Site2 emails the aquarist on approval; the Site1 sync must not send a second email.
         row = {**SAMPLE_STATUS_ROW, 'external_id': self.site1_reg.id}
         mock_fetch.return_value = iter([row])
         service = RegistrationStatusSyncService()
-        with patch('species.services.registration_sync._trigger_aquarist_notification') as mock_notify:
+        with patch('species.services.email_services.send_status_change_email') as mock_send:
             stats = service.sync(dry_run=False)
-        mock_notify.assert_called_once()
+        self.assertEqual(stats['updated'], 1)
+        mock_send.assert_not_called()
 
     @patch.object(RegistrationStatusSyncService, 'fetch_status_updates')
     def test_sync_updates_last_synced_state_on_success(self, mock_fetch):
